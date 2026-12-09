@@ -93,9 +93,12 @@ await section("Pages", () => {
     check(`${rel} has the color-scheme meta`, html.includes('<meta name="color-scheme" content="light dark">'));
     const dir = path.dirname(rel);
     const workers = dir === "." ? [] : fs.readdirSync(path.join(ROOT, dir)).filter((f) => f.endsWith("-worker.js"));
-    const engine = workers.some((w) => /qpdf\.js|codecs\.js/.test(read(path.join(dir, w))));
+    const entryFile = (/<script type="module" src="([^"]+)"/.exec(html) || [])[1];
+    const usesPdfjs = Boolean(entryFile) && staticImports(path.normalize(path.join(dir, entryFile))).has(path.join("assets", "js", "pdfjs.js"));
+    const engine = usesPdfjs || workers.some((w) => /qpdf\.js|codecs\.js/.test(read(path.join(dir, w))));
     const cdn = csp.includes("https://cdn.jsdelivr.net") && csp.includes("'wasm-unsafe-eval'") && csp.includes("worker-src 'self'");
     check(`${rel} CSP ${engine ? "allows" : "does not allow"} the engine CDN`, engine ? cdn : !/jsdelivr|wasm-unsafe-eval|worker-src/.test(csp));
+    if (usesPdfjs) check(`${rel} CSP allows the pdf.js worker and page previews`, /worker-src 'self' blob:/.test(csp) && /img-src [^;]*blob:/.test(csp));
     const entry = (/<script type="module" src="([^"]+)"/.exec(html) || [])[1];
     if (entry) {
       const want = [...staticImports(path.normalize(path.join(dir, entry)))].slice(1).sort();
@@ -225,7 +228,7 @@ function loadWorker(rel, engine) {
       pending.set(id, resolve);
       ctx.self.onmessage({ data: { ...payload, id } });
     });
-  return { run, qpdf: () => ctx.loadQpdf() };
+  return { run, qpdf: () => ctx.loadQpdf(), ctx };
 }
 
 const buf = (bytes) => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
@@ -249,7 +252,7 @@ function inspectPdf(q, bytes, password = "") {
   };
 }
 
-async function samplePdf() {
+async function samplePdf(filter = "/DCTDecode") {
   const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
   const pdf = createPdf();
   const catalogId = pdf.reserve();
@@ -257,7 +260,7 @@ async function samplePdf() {
   const infoId = pdf.reserve();
   const imageId = pdf.reserve();
   const pageIds = [];
-  pdf.object(imageId, "/Type /XObject /Subtype /Image /Width 40 /Height 30 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", fixture("exif.jpg"));
+  pdf.object(imageId, `/Type /XObject /Subtype /Image /Width 40 /Height 30 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter ${filter}`, fixture("exif.jpg"));
   for (let i = 0; i < 3; i++) {
     const contentId = pdf.reserve();
     const pageId = pdf.reserve();
@@ -302,6 +305,7 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   const organizer = loadWorker("tools/pdf-page-organizer/organize-worker.js", engine);
   const metadata = loadWorker("tools/pdf-metadata-editor/metadata-worker.js", engine);
   const reducer = loadWorker("tools/pdf-size-reducer/compress-worker.js", engine);
+  const fitter = loadWorker("tools/pdf-target-size/target-worker.js", engine);
   const q = await remover.qpdf();
 
   q.FS.writeFile("/check.pdf", plain);
@@ -328,6 +332,7 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   check("adder check accepts an unencrypted PDF", (await adder.run({ op: "check", bytes: buf(plain) })).ok === true);
   check("adder check rejects encrypted PDFs", (await adder.run({ op: "check", bytes: buf(user) })).alreadyEncrypted === true && (await adder.run({ op: "check", bytes: buf(owner) })).alreadyEncrypted === true);
 
+  const pageOf = (b) => inspectPdf(q, new Uint8Array(b))?.pages.length;
   const damaged = ascii("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n");
   let r = await remover.run({ bytes: buf(user), password: "" });
   check("remover asks for a password", r.needsPassword === true);
@@ -379,6 +384,29 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   r = await reducer.run({ bytes: buf(user), password, preset: "lossless" });
   check("size reducer keeps the password", r.ok && inspectPdf(q, new Uint8Array(r.bytes), password)?.encrypted === true);
 
+  r = await fitter.run({ bytes: buf(plain), password: "", target: plain.length });
+  check("exact size keeps images when cleanup is enough", r.ok && r.met && r.lossless && r.bytes.byteLength <= plain.length && inspectPdf(q, new Uint8Array(r.bytes))?.pages.length === 3, JSON.stringify({ ...r, bytes: r.bytes?.byteLength }));
+  r = await fitter.run({ bytes: buf(user), password: "", target: 1000 });
+  check("exact size asks for a password", r.needsPassword === true);
+  r = await fitter.run({ bytes: buf(user), password: "wrong", target: 1000 });
+  check("exact size reports a wrong password", r.wrongPassword === true);
+  r = await fitter.run({ bytes: buf(user), password, target: user.length });
+  check("exact size keeps the password", r.ok && r.met && inspectPdf(q, new Uint8Array(r.bytes), password)?.encrypted === true);
+  for (const filter of ["/DCTDecode", "[/DCTDecode]"]) {
+    const fq = await fitter.qpdf();
+    fitter.ctx.qpdfClearJob(fq);
+    fq.FS.writeFile("/job/in.pdf", await samplePdf(filter));
+    const found = fitter.ctx.pdfFindImages(fq, [], "/job/in.pdf");
+    const exported = found && fitter.ctx.pdfExportImages(fq, [], "/job/in.pdf", found.targets);
+    check(`PDF image shrinking finds a JPEG written as Filter ${filter}`, exported && found.targets.length === 1 && found.targets[0].raw?.byteLength === fixture("exif.jpg").byteLength, JSON.stringify(found?.targets.map((t) => t.key)));
+    fitter.ctx.qpdfClearJob(fq);
+  }
+  const textOnly = await longPdf(40);
+  r = await fitter.run({ bytes: buf(textOnly), password: "", target: 1000 });
+  check("exact size flags a target it can't reach and returns the smallest copy", r.ok && r.met === false && r.bytes.byteLength < textOnly.length && pageOf(r.bytes) === 40, JSON.stringify({ ...r, bytes: r.bytes?.byteLength }));
+  r = await fitter.run({ bytes: buf(damaged), password: "", target: 1000 });
+  check("exact size treats a damaged file as damaged", !r.ok && !r.needsPassword && !r.wrongPassword && !r.fatal, JSON.stringify(r));
+
   r = await remover.run({ file: new Blob([plain]), password: "" });
   check("workers accept a File instead of bytes", r.ok && inspectPdf(q, new Uint8Array(r.bytes))?.encrypted === false);
 
@@ -394,7 +422,6 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   r = await mergeSplit.run({ op: "build", files: [{ bytes: buf(long), password: "" }], outputs: every, split: 1 });
   const isPdf = (b) => new TextDecoder().decode(new Uint8Array(b).subarray(0, 5)) === "%PDF-";
   check("split every page of a 300-page PDF", r.ok && r.results.length === 300 && r.results.every(isPdf), r.ok ? String(r.results.length) : JSON.stringify(r));
-  const pageOf = (b) => inspectPdf(q, new Uint8Array(b))?.pages.length;
   check("split pages come out one page each, in order", r.ok && pageOf(r.results[0]) === 1 && pageOf(r.results[299]) === 1 && r.results[0].byteLength > 0);
   const chunks = [];
   for (let a = 1; a <= 300; a += 7) chunks.push([{ file: 0, range: `${a}-${Math.min(a + 6, 300)}` }]);
@@ -423,9 +450,9 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   const posted = [];
   globalThis.self = { postMessage: (m) => posted.push(m) };
   await importModule("tools/images-to-pdf/convert-worker.js");
-  const toPdf = async (jpeg) => {
+  const toPdf = async (jpeg, settings = { page: "fit", margin: 0 }) => {
     posted.length = 0;
-    await globalThis.self.onmessage({ data: { id: 1, files: [new Blob([jpeg])], settings: { page: "fit", margin: 0 } } });
+    await globalThis.self.onmessage({ data: { id: 1, files: [new Blob([jpeg])], settings } });
     const out = posted.find((m) => m.blob);
     return out ? new Uint8Array(await out.blob.arrayBuffer()) : null;
   };
@@ -445,6 +472,15 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   check("Images to PDF output with a profile passes qpdf --check", kept && q.callMain(["--check", "/t/icc.pdf"]) === 0);
   const mismatched = await toPdf(withProfile("GRAY"));
   check("Images to PDF ignores a profile that doesn't match the image", mismatched && imageSpace(mismatched) === "/DeviceRGB");
+  const box = async (settings) => {
+    const out = await toPdf(bare, { margin: 18, ...settings });
+    return out ? inspectPdf(q, out)?.pages[0]["/MediaBox"].map(Math.round).join(" ") : "";
+  };
+  check("Images to PDF turns A4 sideways for a wide image on Auto", (await box({ page: "a4", orientation: "auto" })) === "0 0 842 595");
+  check("Images to PDF keeps A4 portrait when asked", (await box({ page: "a4", orientation: "portrait" })) === "0 0 595 842");
+  check("Images to PDF makes A3 landscape pages", (await box({ page: "a3", orientation: "landscape" })) === "0 0 1191 842");
+  check("Images to PDF makes US Legal pages", (await box({ page: "legal", orientation: "portrait" })) === "0 0 612 1008");
+  check("Images to PDF makes A5 pages", (await box({ page: "a5", orientation: "portrait" })) === "0 0 420 595");
   delete globalThis.self;
 });
 
