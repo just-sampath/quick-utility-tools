@@ -17,5 +17,6 @@ async function decrypt() {
   const r = await tool.run({}, tool.password ? "Unlocking…" : "Checking your PDF…");
   if (!r) return;
   if (r.ok) tool.showResult(r.bytes, "_decrypted");
+  else if (r.notEncrypted) tool.showMsg("info", "This PDF has no password, so there's nothing to remove.");
   else tool.fail(r);
 }

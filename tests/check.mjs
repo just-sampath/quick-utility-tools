@@ -343,7 +343,9 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   r = await remover.run({ bytes: buf(owner), password: "" });
   check("remover unlocks an owner-only PDF without a password", r.ok && inspectPdf(q, new Uint8Array(r.bytes))?.encrypted === false);
   r = await remover.run({ bytes: buf(damaged), password: "" });
-  check("remover treats a damaged file as damaged, not as a password problem", !r.needsPassword && !r.wrongPassword && !r.fatal, JSON.stringify(r));
+  check("remover treats a damaged file as damaged, not as a password problem", !r.needsPassword && !r.wrongPassword && !r.fatal && !r.notEncrypted, JSON.stringify(r));
+  r = await remover.run({ bytes: buf(plain), password: "" });
+  check("remover says a PDF without a password has none, and returns no copy", !r.ok && r.notEncrypted === true && !r.bytes, JSON.stringify(r));
 
   r = await mergeSplit.run({ op: "inspect", bytes: buf(plain), password: "" });
   check("merge/split counts pages", r.ok && r.pages === 3);
@@ -407,7 +409,7 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   r = await fitter.run({ bytes: buf(damaged), password: "", target: 1000 });
   check("exact size treats a damaged file as damaged", !r.ok && !r.needsPassword && !r.wrongPassword && !r.fatal, JSON.stringify(r));
 
-  r = await remover.run({ file: new Blob([plain]), password: "" });
+  r = await remover.run({ file: new Blob([owner]), password: "" });
   check("workers accept a File instead of bytes", r.ok && inspectPdf(q, new Uint8Array(r.bytes))?.encrypted === false);
 
   let repeated = 0;
