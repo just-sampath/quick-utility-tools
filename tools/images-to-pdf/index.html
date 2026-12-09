@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-0ZxDdlRWLE0snWOzNyQGBvzFX1j3aKuKK8buDOlluUk=' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src data:; worker-src 'self'; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-0ZxDdlRWLE0snWOzNyQGBvzFX1j3aKuKK8buDOlluUk=' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src data: blob:; worker-src 'self'; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#e9eaec" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Combine JPG, PNG, WebP and HEIC images into one PDF in your browser. Choose the order, page size and margin. Nothing is uploaded.">
+  <meta name="description" content="Combine JPG, PNG, WebP and HEIC images into one PDF in your browser. Choose the order, page size, orientation and margin. Nothing is uploaded.">
   <title>Images to PDF | Quick Utility Tools</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%2317191e'/%3E%3Cpath d='M6 3.5h8.5l4 4v13H6z' fill='%23e9eaec'/%3E%3Cpath d='M14.5 3.5v4h4z' fill='%23b8235a'/%3E%3Cpath d='M9 12h6.5M9 15.5h4.5' stroke='%232453d6' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
   <script>
@@ -81,9 +81,21 @@
           <select id="pageSelect">
             <option value="fit">Same as each image</option>
             <option value="a4">A4</option>
+            <option value="a3">A3</option>
+            <option value="a5">A5</option>
             <option value="letter">US Letter</option>
+            <option value="legal">US Legal</option>
           </select>
         </div>
+
+        <fieldset class="field" id="orientationField" hidden>
+          <legend class="field-label">Orientation</legend>
+          <div class="segmented">
+            <label><input class="visually-hidden" type="radio" name="orientation" value="auto" checked><span>Auto</span></label>
+            <label><input class="visually-hidden" type="radio" name="orientation" value="portrait"><span>Portrait</span></label>
+            <label><input class="visually-hidden" type="radio" name="orientation" value="landscape"><span>Landscape</span></label>
+          </div>
+        </fieldset>
 
         <div class="field">
           <label class="field-label" for="marginSelect">Margin</label>
@@ -94,7 +106,7 @@
           </select>
         </div>
 
-        <p class="hint">Each image gets its own page, automatically rotated to fit A4 or US Letter.</p>
+        <p class="hint" id="layoutHint"></p>
         <details class="info-disclosure">
           <summary>Details &amp; limits</summary>
           <p>JPG photos are added without re-encoding, so quality stays unchanged. Other formats are stored losslessly, which can make the PDF larger than the originals. Images over about 16.7 megapixels are scaled down, and photo details such as camera model and GPS location are removed.</p>
@@ -126,6 +138,7 @@
   <template id="itemTemplate">
     <li class="file-item">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>
+      <img class="file-thumb" alt="" hidden>
       <div class="file-meta">
         <div class="file-name"></div>
         <div class="file-size"></div>

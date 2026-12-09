@@ -6,7 +6,7 @@ Small tools that run entirely in your browser. No account, no install, no upload
 
 ## PDF tools
 
-The PDF tools run [qpdf](https://github.com/qpdf/qpdf) compiled to WebAssembly. The current build can't repair damaged files the way desktop qpdf does, so a PDF with a broken cross-reference table or a cut-off ending is reported as damaged. Saving a new copy from another PDF app usually fixes it.
+Most PDF tools run [qpdf](https://github.com/qpdf/qpdf) compiled to WebAssembly. PDF to Images draws pages with [pdf.js](https://github.com/mozilla/pdf.js). The current build can't repair damaged files the way desktop qpdf does, so a PDF with a broken cross-reference table or a cut-off ending is reported as damaged. Saving a new copy from another PDF app usually fixes it.
 
 ### PDF Password Remover
 
@@ -32,6 +32,26 @@ Makes PDFs smaller while keeping text selectable and any password protection in 
 - **Lossless** only rewrites the file structure (object streams, recompressed Flate data).
 - **Balanced** (quality 75, longest side 2000 px) and **Smallest** (quality 55, 1300 px) also recompress images and scale down larger JPEG images. **Custom** unlocks the same controls: image quality (1 to 100%) and a size limit, either a percentage of the original or a longest side in pixels. Editing any value switches to Custom, and images are never enlarged. Resolution (DPI), format and background aren't offered because PDF images have no fixed DPI until placed on a page, and the output stays a PDF. The images go out through qpdf's JSON interface, get resized in a worker with MozJPEG, and are written back with qpdf.
 - Uses the same qpdf engine as the password remover, plus MozJPEG when images need resizing.
+
+### PDF to Exact Size
+
+Shrinks a PDF to fit under a size you pick, for upload forms and portals with a limit. Text stays selectable and any password stays in place.
+
+- Type a size in KB or MB, or tap a quick pick (20 KB up to 2 MB). 1 KB is 1,000 bytes and 1 MB is 1,000,000 bytes, so the result passes limits that count either way.
+- It first rewrites the file structure without touching quality, the same as the Size Reducer's Lossless setting. If that fits, the images stay as they are.
+- Otherwise it tries up to 18 steps of image size and quality (longest side 3200 px at quality 85 down to about 165 px at quality 27) and picks the gentlest one that fits, using a binary search so a typical file needs about six tries.
+- When even the smallest step can't reach the target, you get the smallest copy and a note saying it is still over. A PDF that is mostly text, drawings or fonts can't get much smaller, and a file already under the target is left alone.
+- Shares the image code with the Size Reducer (`assets/js/pdf-images.js`), so it uses the same qpdf engine plus MozJPEG.
+
+### PDF to Images
+
+Saves PDF pages as JPG or PNG images.
+
+- Converts all pages or the ones you list (for example `1-3, 5` or `8-` for page 8 to the end).
+- **Resolution** is 72 DPI for screens, 150 DPI for most uses or 300 DPI for printing. The hint shows the pixel size of page 1. Pages that would go over about 16.7 megapixels come out at a lower resolution and the page says so.
+- Each page shows a preview with its own download button, and several pages download as one ZIP. Files are named after the PDF, for example `report_page-03.jpg`.
+- Password-protected PDFs ask for the password first.
+- Pages are drawn with pdf.js (`pdfjs-dist`, legacy build for older browsers), loaded from jsDelivr when you choose a PDF: about 160 KB for the library and 400 KB for its worker, compressed.
 
 ### PDF Merge, Split and Extract
 
@@ -65,7 +85,8 @@ Shows and edits the title, author, subject, keywords, creator, producer and crea
 Combines images into one PDF, one image per page. No PDF library is loaded: the file is written by a small PDF writer in this repo.
 
 - Takes JPG, PNG, WebP and HEIC, plus GIF, BMP and AVIF where the browser can open them. HEIC opens natively where the browser supports it (Safari) and through libheif elsewhere. The arrows set the page order.
-- **Page size** is each image's own size, A4 or US Letter. A4 and Letter pages turn sideways for wide images, and the image is scaled to fit. **Margin** is none, small (¼ inch) or large (½ inch).
+- **Page size** is each image's own size, A4, A3, A5, US Letter or US Legal. **Orientation** (for fixed page sizes) is Auto, which turns the page sideways for wide images, or always portrait or always landscape. The image is scaled to fit. **Margin** is none, small (¼ inch) or large (½ inch).
+- The list shows a small preview of each image, so the order is easy to check.
 - Baseline and progressive RGB or grayscale JPGs are embedded byte for byte, so their quality doesn't change. Other images, including JPGs that need rotating from their EXIF orientation, are drawn on a canvas and stored losslessly (Flate, with a soft mask for transparency). The PDF can then be larger than the originals, and the result says so.
 - Images larger than about 16.7 megapixels are scaled down and flagged.
 
@@ -87,6 +108,17 @@ Shrinks JPG, PNG, WebP and HEIC images, plus AVIF where the browser can open it,
 - HEIC files open natively where the browser supports it (Safari). Elsewhere [libheif-js](https://github.com/catdad-experiments/libheif-js) decodes them.
 - Each codec downloads only when an image needs it (MozJPEG about 250 KB, WebP 280 KB, oxipng 165 KB, image-q 100 KB, libheif 2 MB).
 - Re-encoding strips photo metadata such as camera model and GPS location. If compressing would make an image bigger and you didn't ask to resize, convert or change the resolution of it, you get the original back.
+
+### Image to Exact Size
+
+Makes photos fit under a file size you pick, like 20 KB for a passport photo or 1 MB for an upload form. Works on one image or many.
+
+- Type a size in KB or MB, or tap a quick pick (20 KB up to 2 MB). 1 KB is 1,000 bytes and 1 MB is 1,000,000 bytes, so the result passes limits that count either way.
+- Each image is saved at the highest quality that fits, found by a binary search on the encoder quality (up to 92).
+- **Allow smaller dimensions** (on by default) keeps quality at 50 or more and reduces the pixel size when quality alone isn't enough. Turned off, the pixel size stays the same and quality can drop all the way to 1.
+- Saves as JPG or WebP. PNG, HEIC and AVIF become JPG unless you pick WebP, and the background color fills transparent areas in a JPG. An image already under the target in the same format is kept as it is.
+- When an image can't reach the target, you get the smallest version and a flag on that file.
+- Uses the same codecs as the Image Size Reducer, and strips photo metadata the same way.
 
 ### Image Converter
 
@@ -132,7 +164,7 @@ Then open http://localhost:8000. Opening the files directly (`file://`) won't wo
 node tests/check.mjs
 ```
 
-Needs Node 18 or later and nothing else. The script checks that every script parses, that every page's Content-Security-Policy matches its inline scripts and engine use, that each page has the elements its scripts and the shared `core/` modules look up, that CDN packages are pinned, and that the shared ZIP, image-sniffing and image-metadata code behaves. It then runs the real PDF worker files against the pinned qpdf build, which it downloads once into the system temp folder. Add `--offline` to use only that cached copy. The image codec workers need a browser canvas, so test them in a browser.
+Needs Node 18 or later and nothing else. The script checks that every script parses, that every page's Content-Security-Policy matches its inline scripts and engine use, that each page has the elements its scripts and the shared `core/` modules look up, that CDN packages are pinned, and that the shared ZIP, image-sniffing and image-metadata code behaves. It then runs the real qpdf worker files against the pinned qpdf build, which it downloads once into the system temp folder. Add `--offline` to use only that cached copy. The image codec workers need a browser canvas, so test them in a browser.
 
 ## Layout
 
@@ -142,18 +174,24 @@ LICENSE                        MIT License for the code in this repository
 assets/css/style.css           shared styles and theme tokens
 assets/js/common.js            theme toggle, worker job runner, file and status helpers
 assets/js/qpdf.js              shared qpdf-wasm loader for PDF workers
+assets/js/pdf-images.js        PDF image finder and resizer shared by the PDF Size Reducer and PDF to Exact Size workers
 assets/js/codecs.js            on-demand image codecs (MozJPEG, WebP, oxipng, image-q, libheif), format sniffing and decode helpers
+assets/js/pdfjs.js             pdf.js loader for pages that draw PDF pages
+assets/js/target-size.js       target size field with KB/MB switch and quick picks
 assets/js/zip.js               small ZIP writer, CRC32 and the "Download all as ZIP" button
 core/pdf/                      page logic shared by the PDF tools: one-file flow, PDF checks, messages
 core/image/                    page logic shared by the image tools: file list and batch, format checks, messages
 tools/pdf-password-remover/    tool page, UI script and decrypt worker
 tools/pdf-password-adder/      tool page, UI script and encrypt worker
 tools/pdf-size-reducer/        tool page, UI script and compress worker
+tools/pdf-target-size/         tool page, UI script and target size worker
+tools/pdf-to-images/           tool page and UI script (pdf.js on the page, no worker of its own)
 tools/pdf-merge-split/         tool page, UI script and merge/split worker
 tools/pdf-page-organizer/      tool page, UI script and organize worker
 tools/pdf-metadata-editor/     tool page, UI script and metadata worker
 tools/images-to-pdf/           tool page, UI script, convert worker and small PDF writer
 tools/image-size-reducer/      tool page, UI script and compress worker
+tools/image-target-size/       tool page, UI script and target size worker
 tools/image-converter/         tool page, UI script and convert worker
 tools/image-crop-rotate/       tool page and UI script (canvas only, no worker)
 tools/image-metadata/          tool page, UI script and metadata parser (no worker)
@@ -169,4 +207,4 @@ The code in this repository is released under the [MIT License](LICENSE).
 
 ## Third-party licenses
 
-All of these are loaded unmodified from jsDelivr: qpdf (Apache-2.0), jSquash codecs (Apache-2.0), image-q (MIT) and libheif-js (LGPL-3.0).
+All of these are loaded unmodified from jsDelivr: qpdf (Apache-2.0), pdf.js (Apache-2.0), jSquash codecs (Apache-2.0), image-q (MIT) and libheif-js (LGPL-3.0).

@@ -2,7 +2,7 @@ import { decodeImage, sniffImage, capSize, JobError, MAX_PIXELS } from "../../as
 import { createPdf, flate } from "./pdf-writer.js";
 
 const PX_TO_PT = 0.75;
-const PAGES = { a4: [595.28, 841.89], letter: [612, 792] };
+const PAGES = { a4: [595.28, 841.89], a3: [841.89, 1190.55], a5: [419.53, 595.28], letter: [612, 792], legal: [612, 1008] };
 const ICC_ID = "ICC_PROFILE\0";
 
 function iccProfile(chunks, components) {
@@ -146,7 +146,8 @@ function layout(img, settings) {
     return { pw: iw + margin * 2, ph: ih + margin * 2, x: margin, y: margin, w: iw, h: ih };
   }
   let [pw, ph] = PAGES[settings.page];
-  if (img.width > img.height) [pw, ph] = [ph, pw];
+  const wide = settings.orientation === "landscape" || (settings.orientation !== "portrait" && img.width > img.height);
+  if (wide) [pw, ph] = [ph, pw];
   const availW = pw - margin * 2;
   const availH = ph - margin * 2;
   const s = Math.min(availW / iw, availH / ih);

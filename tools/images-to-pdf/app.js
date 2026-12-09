@@ -20,6 +20,8 @@ const fileList = document.getElementById("fileList");
 const options = document.getElementById("options");
 const pageSelect = document.getElementById("pageSelect");
 const marginSelect = document.getElementById("marginSelect");
+const orientationField = document.getElementById("orientationField");
+const layoutHint = document.getElementById("layoutHint");
 const convertBtn = document.getElementById("convertBtn");
 const addBtn = document.getElementById("addBtn");
 const clearBtn = document.getElementById("clearBtn");
@@ -40,9 +42,12 @@ const ERRORS = {
   crashed: "Ran out of memory. Try fewer or smaller images.",
 };
 
+const THUMB = 96;
+
 let items = [];
 let pdfUrl = null;
 let busy = false;
+let thumbQueue = Promise.resolve();
 
 function resetResult() {
   result.hidden = true;
@@ -55,6 +60,12 @@ function render() {
   items.forEach((item, i) => {
     const li = template.content.firstElementChild.cloneNode(true);
     li.querySelector(".file-name").textContent = `${i + 1}. ${item.file.name}`;
+    if (item.thumb) {
+      const img = li.querySelector(".file-thumb");
+      img.src = item.thumb;
+      img.hidden = false;
+      li.querySelector("svg").remove();
+    }
     const size = li.querySelector(".file-size");
     size.textContent = formatBytes(item.file.size);
     if (item.error) {
@@ -70,6 +81,7 @@ function render() {
     remove.disabled = busy;
     remove.addEventListener("click", () => {
       items = items.filter((x) => x !== item);
+      dropThumb(item);
       changed();
     });
     fileList.append(li);
@@ -96,15 +108,57 @@ function changed() {
   render();
 }
 
+function dropThumb(item) {
+  item.gone = true;
+  if (item.thumb) URL.revokeObjectURL(item.thumb);
+  item.thumb = null;
+}
+
+async function makeThumb(item) {
+  if (item.gone) return;
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(item.file, { imageOrientation: "from-image" });
+  } catch {
+    return;
+  }
+  const k = Math.min(1, THUMB / Math.min(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * k));
+  canvas.height = Math.max(1, Math.round(bitmap.height * k));
+  const ctx = canvas.getContext("2d");
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.8));
+  canvas.width = canvas.height = 0;
+  if (!blob || item.gone) return;
+  item.thumb = URL.createObjectURL(blob);
+  render();
+}
+
+function syncLayout() {
+  const fit = pageSelect.value === "fit";
+  orientationField.hidden = fit;
+  const orientation = document.querySelector('input[name="orientation"]:checked').value;
+  layoutHint.textContent = fit
+    ? "Each image gets its own page, the same size as the image."
+    : orientation === "auto"
+      ? "Each image gets its own page, turned sideways when the image is wider than it is tall."
+      : `Each image gets its own ${orientation} page and is scaled to fit.`;
+}
+
 function addFiles(files) {
   if (busy) return;
   const images = files.filter((f) => f.type.startsWith("image/") || /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i.test(f.name));
   if (images.length < files.length) showMsg("error", "Some files were skipped because they aren't images.");
   else hideMsg();
   if (!images.length) return;
-  items.push(...images.map((file) => ({ file, error: null })));
+  const added = images.map((file) => ({ file, error: null, thumb: null, gone: false }));
+  items.push(...added);
   resetResult();
   render();
+  for (const item of added) thumbQueue = thumbQueue.then(() => makeThumb(item));
 }
 
 async function convert() {
@@ -115,7 +169,14 @@ async function convert() {
   showMsg("info", "Creating PDF…", true);
   try {
     const reply = await runner.run(
-      { files: items.map((i) => i.file), settings: { page: pageSelect.value, margin: Number(marginSelect.value) } },
+      {
+        files: items.map((i) => i.file),
+        settings: {
+          page: pageSelect.value,
+          orientation: document.querySelector('input[name="orientation"]:checked').value,
+          margin: Number(marginSelect.value),
+        },
+      },
       [],
       (text) => showMsg("info", text, true),
     );
@@ -153,10 +214,21 @@ bindDropzone(dz, fileInput, addFiles);
 bindWorkspaceDrop(panel, addFiles, () => !busy && items.length > 0);
 addBtn.addEventListener("click", () => fileInput.click());
 clearBtn.addEventListener("click", () => {
+  for (const item of items) dropThumb(item);
   items = [];
   changed();
 });
 convertBtn.addEventListener("click", convert);
-pageSelect.addEventListener("change", resetResult);
+pageSelect.addEventListener("change", () => {
+  syncLayout();
+  resetResult();
+});
+for (const radio of document.querySelectorAll('input[name="orientation"]')) {
+  radio.addEventListener("change", () => {
+    syncLayout();
+    resetResult();
+  });
+}
 marginSelect.addEventListener("change", resetResult);
+syncLayout();
 render();

@@ -1,0 +1,57 @@
+const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/";
+
+let ready = null;
+
+function loadPdfjs() {
+  if (!ready) {
+    ready = import(PDFJS + "legacy/build/pdf.min.mjs").then(
+      (lib) => {
+        lib.GlobalWorkerOptions.workerSrc = PDFJS + "legacy/build/pdf.worker.min.mjs";
+        return lib;
+      },
+      (err) => {
+        ready = null;
+        throw err;
+      },
+    );
+  }
+  return ready;
+}
+
+export class PdfError extends Error {
+  constructor(code) {
+    super(code);
+    this.code = code;
+  }
+}
+
+export async function openPdf(bytes, password = "") {
+  let lib;
+  try {
+    lib = await loadPdfjs();
+  } catch {
+    throw new PdfError("engine");
+  }
+  const task = lib.getDocument({
+    data: bytes.slice(0),
+    password,
+    cMapUrl: PDFJS + "cmaps/",
+    cMapPacked: true,
+    standardFontDataUrl: PDFJS + "standard_fonts/",
+    wasmUrl: PDFJS + "wasm/",
+    iccUrl: PDFJS + "iccs/",
+    isEvalSupported: false,
+    enableXfa: false,
+    useSystemFonts: false,
+    stopAtErrors: false,
+  });
+  try {
+    return await task.promise;
+  } catch (err) {
+    await task.destroy().catch(() => {});
+    if (err?.name === "PasswordException") {
+      throw new PdfError(err.code === lib.PasswordResponses.INCORRECT_PASSWORD ? "wrongPassword" : "needsPassword");
+    }
+    throw new PdfError(/Exception$/.test(err?.name || "") ? "damaged" : "engine");
+  }
+}

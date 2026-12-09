@@ -114,7 +114,7 @@ export function bindZipButton(button, zipName, getFiles, onError) {
         if (mine !== token) return;
         url = URL.createObjectURL(zip);
         button.href = url;
-        button.download = zipName;
+        button.download = typeof zipName === "function" ? zipName() : zipName;
         button.textContent = label;
         button.click();
       })
