@@ -130,6 +130,31 @@ const importModule = (rel) => import(pathToFileURL(path.join(ROOT, rel)).href);
 const fixture = (name) => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
 const ascii = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 
+await section("Image upload limits", async () => {
+  const { fitQuality } = await importModule("core/image/quality.js");
+  const encode = async (q) => new Blob([new Uint8Array(600 + 20 * q)], { type: "image/jpeg" });
+  check("selects the highest tested quality under the byte limit", (await fitQuality(encode, 92, 1010)).data.size === 1000);
+  check("keeps requested quality without a limit", (await fitQuality(encode, 92, 0)).data.size === 2440);
+  check("returns the minimum quality when the cap is impossible", (await fitQuality(encode, 92, 600)).data.size === 620);
+  let calls = 0;
+  const png = async () => { calls++; return new Blob([new Uint8Array(2000)], { type: "image/png" }); };
+  check("lossless output is measured once", (await fitQuality(png, 92, 1000)).data.size === 2000 && calls === 1);
+});
+
+await section("Image already under its limit", async () => {
+  let reply;
+  globalThis.self = { postMessage: (message) => { reply = message; } };
+  try {
+    await importModule("tools/image-target-size/target-worker.js");
+    const png = fixture("exif.png");
+    await self.onmessage({ data: { id: 1, kind: "png", file: new Blob([png]), settings: { target: png.length, format: "same" } } });
+    check("PNG with no reported MIME type keeps PNG bytes and type", reply.ok && reply.kept && reply.type === "image/png"
+      && reply.ext === "png" && Buffer.from(reply.bytes).equals(Buffer.from(png)));
+  } finally {
+    delete globalThis.self;
+  }
+});
+
 await section("ZIP writer", async () => {
   const { crc32, makeZip } = await importModule("assets/js/zip.js");
   check("crc32 check value", crc32(ascii("123456789")) === 0xcbf43926);
@@ -361,7 +386,7 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
 
   r = await organizer.run({ op: "inspect", bytes: buf(plain), password: "" });
   check("organizer lists pages", r.ok && r.pages.length === 3 && r.pages[0].w === 612);
-  check("organizer exports the JPEG thumbnail of page 1 only", r.ok && Boolean(r.pages[0].thumb) && !r.pages[1].thumb && Object.keys(r.thumbs).length === 1);
+  check("organizer inspection returns geometry for photo and vector pages without exporting image streams", r.ok && r.pages.every((p) => p.h === 792 && p.rotation === 0) && !r.thumbs);
   r = await organizer.run({ op: "build", bytes: buf(user), password, order: [{ page: 3, rotate: 90 }, { page: 1, rotate: 0 }] });
   const organized = r.ok ? inspectPdf(q, new Uint8Array(r.bytes), password) : null;
   check("organizer reorders, rotates and deletes", organized?.pages.length === 2 && organized.pages[0]["/Rotate"] === 90 && !organized.pages[1]["/Rotate"]);

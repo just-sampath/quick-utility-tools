@@ -16,6 +16,7 @@
   </script>
   <link rel="preload" href="../../assets/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="modulepreload" href="../../assets/js/common.js">
+  <link rel="modulepreload" href="../../core/image/quality.js">
   <link rel="stylesheet" href="../../assets/css/style.css">
 </head>
 <body data-category="image">
@@ -49,7 +50,7 @@
         </span>
         <div class="tool-title-copy">
           <h1>Image Crop, Rotate &amp; Flip</h1>
-          <p>Crop an image, rotate it, straighten it or flip it. Drag the crop box on the picture or type exact values. Saves as JPG, PNG or WebP.</p>
+          <p>Crop an image, rotate it, straighten it or flip it. Set the output dimensions and file size limit for an upload, or save your crop as JPG, PNG or WebP.</p>
         </div>
       </div>
     </div>
@@ -98,6 +99,7 @@
           <label class="field-label" for="ratioSelect">Crop shape</label>
           <select id="ratioSelect">
             <option value="free">Free</option>
+            <option value="output" hidden>Output dimensions</option>
             <option value="original">Same as original</option>
             <option value="1:1">Square 1:1</option>
             <option value="4:3">4:3</option>
@@ -131,6 +133,27 @@
           </div>
           <p class="hint" id="cropNote">Values are in pixels.</p>
         </fieldset>
+
+        <fieldset class="field">
+          <legend class="field-label">Output dimensions (optional)</legend>
+          <div class="icr-grid">
+            <div class="icr-field">
+              <label class="icr-field-label" for="outputWidth">Width</label>
+              <div class="input-suffix"><input class="input" id="outputWidth" type="number" min="1" max="16384" step="1" inputmode="numeric"><span>px</span></div>
+            </div>
+            <div class="icr-field">
+              <label class="icr-field-label" for="outputHeight">Height</label>
+              <div class="input-suffix"><input class="input" id="outputHeight" type="number" min="1" max="16384" step="1" inputmode="numeric"><span>px</span></div>
+            </div>
+          </div>
+          <p class="hint">Enter both dimensions to set the crop shape. Move the box to frame your photo.</p>
+        </fieldset>
+
+        <div class="field">
+          <label class="field-label" for="maxKB">File size limit (optional)</label>
+          <div class="input-suffix"><input class="input" id="maxKB" type="number" min="0.001" step="any" inputmode="decimal"><span>KB</span></div>
+          <p class="hint">JPG and WebP can lower quality to fit. The output keeps your chosen dimensions.</p>
+        </div>
 
         <div class="field-row">
           <div class="field">

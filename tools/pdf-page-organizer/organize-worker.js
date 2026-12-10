@@ -1,7 +1,5 @@
 importScripts("../../assets/js/qpdf.js");
 
-const MAX_THUMB_BYTES = 2500000;
-const MAX_THUMB_TOTAL = 48000000;
 const succeeded = (code) => code === 0 || code === 3;
 
 function readJson(q, path) {
@@ -36,41 +34,6 @@ function pageRotation(objects, dict) {
   return Number.isFinite(r) ? ((Math.round(r / 90) * 90) % 360 + 360) % 360 : 0;
 }
 
-function pickThumbnail(images) {
-  let best = null;
-  for (const img of images) {
-    if (!Array.isArray(img.filter) || img.filter.length !== 1 || img.filter[0] !== "/DCTDecode") continue;
-    if (!/^\/Device(RGB|Gray)$/.test(img.colorspace || "")) continue;
-    const area = (img.width || 0) * (img.height || 0);
-    if (!best || area > best.area) best = { object: img.object, area };
-  }
-  return best && best.area > 0 ? best.object : null;
-}
-
-function exportThumbnails(q, pw, src, keys) {
-  const thumbs = {};
-  if (!keys.length) return thumbs;
-  const args = [...pw, "--json=2", "--json-key=qpdf", "--json-stream-data=file", "--json-stream-prefix=/job/s", "--decode-level=none"];
-  for (const key of keys) args.push("--json-object=" + key.replace(" R", "").replace(" ", ","));
-  if (!succeeded(qpdfExec(q, [...args, src, "/job/data.json"]))) return thumbs;
-  const exported = readJson(q, "/job/data.json").qpdf[1];
-  let total = 0;
-  for (const key of keys) {
-    const file = exported["obj:" + key]?.stream?.datafile;
-    if (!file) continue;
-    let data;
-    try {
-      data = q.FS.readFile(file);
-    } catch {
-      continue;
-    }
-    if (data.length > MAX_THUMB_BYTES || total + data.length > MAX_THUMB_TOTAL) continue;
-    total += data.length;
-    thumbs[key] = data;
-  }
-  return thumbs;
-}
-
 async function inspect(input, password) {
   const q = await loadQpdf();
   qpdfClearJob(q);
@@ -80,20 +43,17 @@ async function inspect(input, password) {
   if (!succeeded(code)) {
     const result = { ok: false, needsPassword: !password && qpdfPasswordProblem(), wrongPassword: !!password && qpdfPasswordProblem() };
     qpdfClearJob(q);
-    return { result };
+    return result;
   }
   const info = readJson(q, "/job/info.json");
   const objects = info.qpdf[1];
   const pages = info.pages.map((p) => {
     const dict = objects["obj:" + p.object]?.value || {};
     const size = pageSize(objects, dict);
-    return { w: size.w, h: size.h, rotation: pageRotation(objects, dict), thumb: pickThumbnail(p.images || []) };
+    return { w: size.w, h: size.h, rotation: pageRotation(objects, dict) };
   });
-  const keys = [...new Set(pages.map((p) => p.thumb).filter(Boolean))];
-  const thumbs = exportThumbnails(q, pw, "/job/in.pdf", keys);
-  for (const p of pages) if (p.thumb && !thumbs[p.thumb]) p.thumb = null;
   qpdfClearJob(q);
-  return { result: { ok: true, pages, thumbs }, transfer: Object.values(thumbs).map((t) => t.buffer) };
+  return { ok: true, pages };
 }
 
 async function build(input, password, order) {
@@ -121,8 +81,8 @@ self.onmessage = async (e) => {
   const { id, op, password, order } = e.data;
   try {
     if (op === "inspect") {
-      const { result, transfer } = await inspect(await qpdfInput(e.data), password);
-      self.postMessage({ id, ...result }, transfer || []);
+      const result = await inspect(await qpdfInput(e.data), password);
+      self.postMessage({ id, ...result });
     } else {
       const out = await build(await qpdfInput(e.data), password, order);
       if (out) self.postMessage({ id, ok: true, bytes: out }, [out.buffer]);

@@ -1,3 +1,4 @@
+import { fitQuality } from "../../core/image/quality.js";
 import { encodeJpeg, encodeWebp, decodeImage, capSize, JobError } from "../../assets/js/codecs.js";
 
 const TYPES = { jpeg: ["image/jpeg", "jpg"], webp: ["image/webp", "webp"] };
@@ -28,34 +29,13 @@ function render(bitmap, width, height, format, background) {
   return data;
 }
 
-async function bestQuality(format, data, target, low, floor, progress) {
-  progress();
-  const top = await encode(format, data, TOP_QUALITY);
-  if (top.byteLength <= target) return { bytes: top, quality: TOP_QUALITY };
-  let lo = floor;
-  let hi = TOP_QUALITY;
-  let fit = { bytes: low, quality: floor };
-  while (hi - lo > 2) {
-    const mid = (lo + hi) >> 1;
-    progress();
-    const out = await encode(format, data, mid);
-    if (out.byteLength <= target) {
-      lo = mid;
-      fit = { bytes: out, quality: mid };
-    } else {
-      hi = mid;
-    }
-  }
-  return fit;
-}
-
 async function fit(file, kind, settings, progress) {
   const target = settings.target;
   const format = settings.format === "same" ? (kind === "webp" ? "webp" : "jpeg") : settings.format;
   const [type, ext] = TYPES[format];
   const sameKept = settings.format === "same" && ["jpeg", "png", "webp"].includes(kind);
   if ((format === kind || sameKept) && file.size <= target) {
-    return { bytes: await file.arrayBuffer(), type: file.type || type, ext, kept: true, met: true };
+    return { bytes: await file.arrayBuffer(), type: "image/" + kind, ext: kind === "jpeg" ? "jpg" : kind, kept: true, met: true };
   }
   const bitmap = await decodeImage(file, kind, progress);
   const bw = bitmap.width;
@@ -75,8 +55,11 @@ async function fit(file, kind, settings, progress) {
       const low = await encode(format, data, floor);
       if (!best || low.byteLength < best.bytes.byteLength) best = { bytes: low, quality: floor, width, height };
       if (low.byteLength <= target) {
-        const r = await bestQuality(format, data, target, low, floor, step);
-        return { ...r, type, ext, width, height, met: true, resized: width !== bw || height !== bh, capped: full.capped && width === full.width };
+        const fit = await fitQuality((q) => {
+          step();
+          return encode(format, data, q);
+        }, TOP_QUALITY, target, floor, low);
+        return { bytes: fit.data, quality: fit.quality, type, ext, width, height, met: true, resized: width !== bw || height !== bh, capped: full.capped && width === full.width };
       }
       if (!settings.resize || Math.min(width, height) <= MIN_SIDE) break;
       scale *= Math.min(0.9, Math.max(0.25, Math.sqrt(target / low.byteLength) * 0.95));

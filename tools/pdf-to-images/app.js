@@ -1,7 +1,7 @@
 import { initTheme, formatBytes, downloadName } from "../../assets/js/common.js";
 import { createPdfFileTool } from "../../core/pdf/single-file.js";
 import { ENGINE_FAILED, damaged } from "../../core/pdf/messages.js";
-import { openPdf } from "../../assets/js/pdfjs.js";
+import { openPdf, drawPdfPage } from "../../assets/js/pdfjs.js";
 import { bindZipButton } from "../../assets/js/zip.js";
 
 initTheme(document.querySelector(".theme-toggle"));
@@ -71,7 +71,7 @@ function reset() {
   setBusy(false);
   options.hidden = true;
   clearOutputs();
-  doc?.destroy();
+  doc?.loadingTask.destroy().catch(() => {});
   doc = null;
   firstPage = null;
 }
@@ -98,7 +98,7 @@ async function load() {
     return;
   }
   if (mine !== token) {
-    opened.destroy();
+    await opened.loadingTask.destroy().catch(() => {});
     return;
   }
   doc = opened;
@@ -186,13 +186,7 @@ async function renderPage(n, dpi, format) {
   try {
     const { scale, capped } = fitScale(page.getViewport({ scale: 1 }), dpi);
     const viewport = page.getViewport({ scale });
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.floor(viewport.width));
-    canvas.height = Math.max(1, Math.floor(viewport.height));
-    const ctx = canvas.getContext("2d", { alpha: false });
-    ctx.fillStyle = "#fff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvasContext: ctx, viewport, background: "#ffffff" }).promise;
+    const canvas = await drawPdfPage(page, viewport);
     const blob = await toBlob(canvas, TYPES[format][0], 0.92);
     const thumb = await thumbnail(canvas);
     const size = { width: canvas.width, height: canvas.height };

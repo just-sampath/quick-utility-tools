@@ -106,7 +106,7 @@
           <div class="field">
             <label class="field-label" for="formatSelect">Format</label>
             <select id="formatSelect">
-              <option value="same">Same as original</option>
+              <option value="same">Automatic</option>
               <option value="jpeg">JPG</option>
               <option value="webp">WebP</option>
             </select>
@@ -123,12 +123,13 @@
         <div class="field">
           <label class="check-row"><input type="checkbox" id="resizeCheck" checked><span>Allow smaller dimensions</span></label>
           <p class="hint" id="resizeHint"></p>
+          <p class="hint">Need a specific width and height? <a href="../image-crop-rotate/index.html">Crop a photo to dimensions and a file size limit</a>.</p>
         </div>
 
         <details class="info-disclosure">
           <summary>Details &amp; limits</summary>
           <p>Each image is saved at the highest quality that fits. With smaller dimensions allowed, quality stays at 50% or more and the image gets fewer pixels when it has to. Without it, the pixel size stays the same and only quality goes down.</p>
-          <p>Images already under the target are kept as they are when the format doesn't change. PNG, HEIC and AVIF images are saved as JPG unless you pick WebP. Transparent areas are filled with the background color in JPG files. Photo details like camera and location are removed.</p>
+          <p>Images already under the target are kept as they are when the format doesn't change. PNG, HEIC and AVIF images are saved as JPG unless you pick WebP. Transparent areas are filled with the background color in JPG files. Re-encoding removes photo details like camera and location. Files kept as they are retain their metadata.</p>
           <p>1 KB counts as 1,000 bytes and 1 MB as 1,000,000 bytes, so the file passes upload limits that count either way.</p>
         </details>
 

@@ -1,3 +1,4 @@
+import { fitQuality } from "../../core/image/quality.js";
 import {
   initTheme,
   formatBytes,
@@ -25,6 +26,9 @@ const angleValue = $("angleValue");
 const angleReset = $("angleReset");
 const ratioSelect = $("ratioSelect");
 const cropInputs = { x: $("cropX"), y: $("cropY"), w: $("cropW"), h: $("cropH") };
+const outputWidth = $("outputWidth");
+const outputHeight = $("outputHeight");
+const maxKB = $("maxKB");
 const formatSelect = $("formatSelect");
 const qualityField = $("qualityField");
 const qualityRange = $("qualityRange");
@@ -62,6 +66,7 @@ let frame = 0;
 let resizeFrame = 0;
 let lastViewWidth = 0;
 let loadToken = 0;
+let editVersion = 0;
 
 function dims() {
   const t = ((quarter * 90 + fine) * Math.PI) / 180;
@@ -108,6 +113,7 @@ function themeColors() {
 
 function ratioValue() {
   const v = ratioSelect.value;
+  if (v === "output") return outputWidth.valueAsNumber / outputHeight.valueAsNumber || null;
   if (v === "free") return null;
   if (v === "original") {
     const { W, H } = dims();
@@ -387,6 +393,7 @@ canvas.addEventListener("pointermove", (e) => {
     return;
   }
   if (e.pointerId !== drag.id) return;
+  clearResult();
   const { W, H } = dims();
   if (drag.handle === "move") {
     const dx = (p.x - drag.origin.x) / scale;
@@ -398,6 +405,10 @@ canvas.addEventListener("pointermove", (e) => {
     };
   } else {
     crop = resizeCrop(drag.handle, drag.start, { x: p.x / scale, y: p.y / scale });
+    crop.w = clamp(crop.w, 1, W);
+    crop.h = clamp(crop.h, 1, H);
+    crop.x = clamp(crop.x, 0, W - crop.w);
+    crop.y = clamp(crop.y, 0, H - crop.h);
   }
   syncInputs();
   requestDraw();
@@ -415,6 +426,7 @@ function readCropInput(key) {
 }
 
 function onCropInput(key) {
+  clearResult();
   const { W, H } = dims();
   const r = ratioValue();
   let { x, y, w, h } = crop;
@@ -451,6 +463,8 @@ function onCropInput(key) {
 for (const key of Object.keys(cropInputs)) cropInputs[key].addEventListener("change", () => onCropInput(key));
 
 function clearResult() {
+  editVersion++;
+  if (saveBtn.disabled) hideMsg();
   result.hidden = true;
   if (downloadUrl) URL.revokeObjectURL(downloadUrl);
   downloadUrl = null;
@@ -498,13 +512,37 @@ angleReset.addEventListener("click", () => {
   transformChanged();
 });
 
-ratioSelect.addEventListener("change", () => {
+function syncShape() {
   clearResult();
   const r = ratioValue();
   if (r) crop = fitRatio(crop, r);
   syncInputs();
   draw();
-});
+}
+
+ratioSelect.addEventListener("change", syncShape);
+
+function syncOutputDimensions() {
+  const exact = outputWidth.valueAsNumber > 0 && outputHeight.valueAsNumber > 0
+    && outputWidth.validity.valid && outputHeight.validity.valid
+    && outputWidth.valueAsNumber * outputHeight.valueAsNumber <= MAX_PIXELS;
+  ratioSelect.disabled = exact;
+  if (exact) ratioSelect.value = "output";
+  else if (ratioSelect.value === "output") ratioSelect.value = "free";
+  syncShape();
+}
+
+for (const field of [outputWidth, outputHeight]) {
+  field.addEventListener("input", clearResult);
+  field.addEventListener("change", syncOutputDimensions);
+}
+maxKB.addEventListener("input", clearResult);
+
+function resetOutputDimensions() {
+  outputWidth.value = outputHeight.value = maxKB.value = "";
+  ratioSelect.disabled = false;
+  ratioSelect.value = "free";
+}
 
 formatSelect.addEventListener("change", () => {
   clearResult();
@@ -519,7 +557,7 @@ $("resetBtn").addEventListener("click", () => {
   flipH = false;
   flipV = false;
   angleInput.value = "0";
-  ratioSelect.value = "free";
+  resetOutputDimensions();
   transformChanged();
 });
 
@@ -548,6 +586,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
 
 async function loadFile(f, notice = "") {
   const token = ++loadToken;
+  clearResult();
   hideMsg();
   showMsg("info", "Opening image…", true);
   let bitmap;
@@ -573,7 +612,7 @@ async function loadFile(f, notice = "") {
   flipH = false;
   flipV = false;
   angleInput.value = "0";
-  ratioSelect.value = "free";
+  resetOutputDimensions();
   imageName.textContent = `${f.name} · ${img.width} × ${img.height} · ${formatBytes(f.size)}`;
   dz.hidden = true;
   stage.hidden = false;
@@ -604,29 +643,45 @@ function drawBackground(g, w, h) {
 
 saveBtn.addEventListener("click", async () => {
   if (!img) return;
-  saveBtn.disabled = true;
   clearResult();
+  const version = editVersion;
+  const exact = outputWidth.value !== "" || outputHeight.value !== "";
+  const width = outputWidth.valueAsNumber;
+  const height = outputHeight.valueAsNumber;
+  if (!outputWidth.validity.valid || !outputHeight.validity.valid || (exact && !(width > 0 && height > 0))) {
+    showMsg("error", "Enter both output dimensions as whole numbers from 1 to 16,384 pixels.");
+    return;
+  }
+  if (exact && width * height > MAX_PIXELS) {
+    showMsg("error", "Choose output dimensions of 16 megapixels or less.");
+    return;
+  }
+  const limit = Math.floor(Number(maxKB.value) * 1000);
+  if (!maxKB.validity.valid || (maxKB.value && !Number.isSafeInteger(limit))) {
+    showMsg("error", "Enter a positive file size limit in KB.");
+    return;
+  }
+  saveBtn.disabled = true;
   showMsg("info", "Creating image…", true);
-  await new Promise((r) => setTimeout(r, 30));
+  const out = document.createElement("canvas");
   try {
     const kind = outputKind();
     const type = OUTPUT_TYPES[kind];
-    let k = 1;
-    if (crop.w * crop.h > MAX_PIXELS) k = Math.sqrt(MAX_PIXELS / (crop.w * crop.h));
-    const ow = Math.max(1, Math.round(crop.w * k));
-    const oh = Math.max(1, Math.round(crop.h * k));
-    const out = document.createElement("canvas");
+    const k = Math.min(1, Math.sqrt(MAX_PIXELS / (crop.w * crop.h)));
+    const ow = exact ? width : Math.max(1, Math.floor(crop.w * k));
+    const oh = exact ? height : Math.max(1, Math.floor(crop.h * k));
     out.width = ow;
     out.height = oh;
     const g = out.getContext("2d");
     if (kind === "jpeg") drawBackground(g, ow, oh);
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = "high";
-    paint(g, ow / crop.w, crop.x, crop.y);
-    const q = clamp(Number(qualityInput.value) || 92, 1, 100) / 100;
-    const blob = await new Promise((resolve) => out.toBlob(resolve, type, q));
-    out.width = out.height = 1;
-    if (!blob) throw new Error("encode");
+    const scale = Math.max(ow / crop.w, oh / crop.h);
+    paint(g, scale, crop.x, crop.y, (ow - crop.w * scale) / 2, (oh - crop.h * scale) / 2);
+    const encode = (quality) => new Promise((resolve, reject) =>
+      out.toBlob((blob) => blob ? resolve(blob) : reject(new Error("encode")), type, quality / 100));
+    const { data: blob } = await fitQuality(encode, clamp(Number(qualityInput.value) || 92, 1, 100), limit);
+    if (version !== editVersion) return;
     const gotKind = blob.type === "image/jpeg" ? "jpeg" : blob.type === "image/webp" ? "webp" : "png";
     downloadUrl = URL.createObjectURL(blob);
     downloadBtn.href = downloadUrl;
@@ -635,7 +690,11 @@ saveBtn.addEventListener("click", async () => {
     $("statBefore").textContent = formatBytes(file.size);
     $("statAfter").textContent = formatBytes(blob.size);
     const notes = [];
-    if (k < 1) notes.push(`The result was scaled down from ${crop.w} × ${crop.h} px to stay under this tool's limit of 16 megapixels.`);
+    if (limit) {
+      if (blob.size <= limit) notes.push(`Fits the ${maxKB.value} KB limit.`);
+      else notes.push(`The file is over the ${maxKB.value} KB limit at these dimensions. ${gotKind === "png" ? "Choose JPG or WebP to adjust quality." : "Try smaller output dimensions."}`);
+    }
+    if (!exact && k < 1) notes.push(`The result was scaled down from ${crop.w} × ${crop.h} px to stay under this tool's limit of 16 megapixels.`);
     if (gotKind !== kind) notes.push(`This browser can't save ${kind === "webp" ? "WebP" : "JPG"} files, so the image was saved as ${gotKind.toUpperCase()}.`);
     if (blob.size > file.size) notes.push("The new file is larger than the original. Lower the quality or choose JPG or WebP to make it smaller.");
     resultFlag.textContent = notes.join(" ");
@@ -644,8 +703,9 @@ saveBtn.addEventListener("click", async () => {
     result.hidden = false;
     result.scrollIntoView({ block: "nearest", behavior: "smooth" });
   } catch {
-    showMsg("error", "Couldn't create the image. It may be too large for this device. Try a smaller crop.");
+    if (version === editVersion) showMsg("error", "Couldn't create the image. It may be too large for this device. Try a smaller crop.");
   } finally {
+    out.width = out.height = 0;
     saveBtn.disabled = false;
   }
 });

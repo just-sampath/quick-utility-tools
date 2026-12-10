@@ -1,4 +1,5 @@
 import { initTheme } from "../../assets/js/common.js";
+import { watchPreviews } from "./previews.js";
 import { createPdfFileTool } from "../../core/pdf/single-file.js";
 
 initTheme(document.querySelector(".theme-toggle"));
@@ -23,7 +24,7 @@ const ICON = {
 
 let pages = [];
 let dragging = null;
-let thumbUrls = [];
+let stopPreviews = null;
 
 const tool = createPdfFileTool({
   worker: "./organize-worker.js",
@@ -34,13 +35,15 @@ const tool = createPdfFileTool({
   },
   onFile: load,
   onReset: () => {
-    for (const url of thumbUrls) URL.revokeObjectURL(url);
-    thumbUrls = [];
+    stopPreviews?.();
+    stopPreviews = null;
+    dragging = null;
     pages = [];
     grid.replaceChildren();
     organizer.hidden = true;
   },
   onBusy: (on) => {
+    grid.inert = on;
     saveBtn.disabled = on || keptCount() === 0;
     resetBtn.disabled = on || !isDirty();
   },
@@ -62,14 +65,11 @@ async function load() {
     tool.fail(r);
     return;
   }
-  for (const url of thumbUrls) URL.revokeObjectURL(url);
-  const urls = {};
-  for (const [key, data] of Object.entries(r.thumbs)) urls[key] = URL.createObjectURL(new Blob([data], { type: "image/jpeg" }));
-  thumbUrls = Object.values(urls);
-  showOrganizer(r.pages, urls);
+  showOrganizer(r.pages);
+  stopPreviews = watchPreviews(file, tool.password, pages, document.getElementById("previewHint"));
 }
 
-function showOrganizer(info, urls) {
+function showOrganizer(info) {
   tool.hideMsg();
   grid.replaceChildren();
   pages = info.map((p, i) => ({
@@ -77,7 +77,6 @@ function showOrganizer(info, urls) {
     w: p.w,
     h: p.h,
     base: p.rotation,
-    thumb: p.thumb && urls[p.thumb] ? urls[p.thumb] : null,
     turn: 0,
     deleted: false,
     el: null,
@@ -112,19 +111,7 @@ function buildCard(page) {
   frame.className = "po-frame";
   const face = document.createElement("div");
   face.className = "po-face";
-  if (page.thumb) {
-    const img = document.createElement("img");
-    img.className = "po-img";
-    img.alt = "";
-    img.draggable = false;
-    img.loading = "lazy";
-    img.decoding = "async";
-    img.addEventListener("error", () => img.replaceWith(paper(page)));
-    img.src = page.thumb;
-    face.append(img);
-  } else {
-    face.append(paper(page));
-  }
+  face.append(paper(page));
   frame.append(face);
 
   const note = document.createElement("span");

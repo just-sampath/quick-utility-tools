@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-0ZxDdlRWLE0snWOzNyQGBvzFX1j3aKuKK8buDOlluUk=' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src data: blob:; worker-src 'self'; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-0ZxDdlRWLE0snWOzNyQGBvzFX1j3aKuKK8buDOlluUk=' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src data: blob:; worker-src 'self' blob:; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#e9eaec" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
@@ -16,6 +16,8 @@
   </script>
   <link rel="preload" href="../../assets/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="modulepreload" href="../../assets/js/common.js">
+  <link rel="modulepreload" href="../../assets/js/pdfjs.js">
+  <link rel="modulepreload" href="./previews.js">
   <link rel="modulepreload" href="../../core/pdf/single-file.js">
   <link rel="modulepreload" href="../../core/pdf/files.js">
   <link rel="modulepreload" href="../../core/pdf/messages.js">
@@ -116,7 +118,8 @@
             <button class="btn btn-primary btn-sm" id="saveBtn" type="button">Save PDF</button>
           </div>
         </div>
-        <p class="po-hint">Use the buttons on each page to move, rotate or delete it. On a computer you can also drag pages into place. Previews show the page's main embedded photo or scan; pages without one show a numbered blank.</p>
+        <p class="po-hint">Use the buttons on each page to move, rotate or delete it. On a computer you can also drag pages into place.</p>
+        <p id="previewHint" class="po-hint" role="status" hidden>Some previews couldn’t load. You can still organize those pages by number.</p>
         <ol class="po-grid" id="grid"></ol>
       </section>
     </div>

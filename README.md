@@ -68,7 +68,7 @@ Combines PDFs, splits one into several files, or extracts pages into a new PDF. 
 Reorders, rotates and deletes the pages of a PDF. Pages are copied as they are, so text stays selectable and images stay original.
 
 - Each page has buttons to move it earlier or later, rotate it left or right, and delete or restore it. On a computer you can also drag pages into place. **Reset changes** undoes everything before you save.
-- Previews show the largest JPEG image embedded in each page, which covers scans and photos. Pages without one, such as text-only pages, show a numbered blank sheet, because drawing text and vector pages would need a PDF renderer such as pdf.js.
+- Full-page thumbnails include text, drawings and images. PDF.js draws cards as they approach the viewport. If a preview fails, the page number stays available for editing.
 - A PDF that needs a password to open asks for it first.
 - Uses the same qpdf engine as the other PDF tools (`--pages` and `--rotate`).
 
@@ -118,7 +118,7 @@ Makes photos fit under a file size you pick, like 20 KB for a passport photo or 
 - **Allow smaller dimensions** (on by default) keeps quality at 50 or more and reduces the pixel size when quality alone isn't enough. Turned off, the pixel size stays the same and quality can drop all the way to 1.
 - Saves as JPG or WebP. PNG, HEIC and AVIF become JPG unless you pick WebP, and the background color fills transparent areas in a JPG. An image already under the target in the same format is kept as it is.
 - When an image can't reach the target, you get the smallest version and a flag on that file.
-- Uses the same codecs as the Image Size Reducer, and strips photo metadata the same way.
+- Re-encoding uses the same codecs as the Image Size Reducer and strips photo metadata. A file kept as it is retains its metadata.
 
 ### Image Converter
 
@@ -134,7 +134,7 @@ Converts JPG, PNG, WebP, HEIC and AVIF images to JPG, PNG or WebP, one or many a
 Crops, rotates, straightens and flips one image at a time, entirely on a canvas. No codec or engine is downloaded.
 
 - Opens JPG, PNG and WebP, plus AVIF, GIF and BMP where the browser can decode them. HEIC opens only in browsers that decode it natively (Safari).
-- Drag the crop box or its handles on the picture, or type exact Left, Top, Width and Height values in pixels. Crop shape presets (square, 4:3, 3:2, 16:9 and their portrait versions) keep the ratio while you resize.
+- Drag the crop box or its handles on the picture, or type exact Left, Top, Width and Height values in pixels. Crop shape presets (square, 4:3, 3:2, 16:9 and their portrait versions) keep the ratio while you resize. For upload forms, enter an exact output width and height to lock the crop to that shape, then optionally set a decimal KB limit. JPG and WebP lower quality to fit. The result reports when the requested dimensions and format exceed the byte limit.
 - Rotate in 90 degree steps, flip horizontally or vertically, and straighten by up to 45 degrees in either direction. The crop box resets after a rotation or straightening change.
 - Save as JPG, PNG, WebP or the original format, with a quality setting for JPG and WebP. The fill color (white or black) shows in the corners of a straightened JPG, while PNG and WebP keep them transparent.
 - EXIF orientation is applied on load, and saving strips photo metadata such as camera model and GPS location. Results larger than 16 megapixels, just under the browser's canvas limit, are scaled down and flagged.
