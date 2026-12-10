@@ -79,6 +79,7 @@ function reset() {
 function setBusy(on) {
   working = on;
   convertBtn.disabled = on;
+  options.inert = on;
   passwordForm.querySelector("button[type=submit]").disabled = on;
 }
 
@@ -275,4 +276,8 @@ for (const radio of document.querySelectorAll('input[name="pages"]')) {
 }
 for (const radio of document.querySelectorAll('input[name="dpi"]')) radio.addEventListener("change", syncDpi);
 rangeInput.addEventListener("input", syncPages);
+options.addEventListener("input", () => {
+  clearOutputs();
+  tool.hideMsg();
+});
 convertBtn.addEventListener("click", convert);

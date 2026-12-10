@@ -39,7 +39,10 @@ const list = createFileList({
   },
 });
 
-const target = bindTargetSize(syncHint);
+const target = bindTargetSize(() => {
+  syncHint();
+  list.invalidateOutputs();
+});
 
 function outputFormat(kind) {
   if (formatSelect.value !== "same") return formatSelect.value;

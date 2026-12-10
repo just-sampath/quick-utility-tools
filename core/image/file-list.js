@@ -16,6 +16,7 @@ export function createFileList({
   summarize = () => {},
   onChange = () => {},
   onClear = () => {},
+  onDiscardOutput = () => {},
 }) {
   const dz = document.getElementById("dropzone");
   const fileInput = document.getElementById("fileInput");
@@ -35,6 +36,8 @@ export function createFileList({
 
   let items = [];
   let batch = 0;
+  let listVersion = 0;
+  let pendingAdds = 0;
   let working = false;
   const runner = worker ? createJobRunner(worker, "module") : null;
   const { showMsg, hideMsg } = createStatus(document.getElementById("msg"));
@@ -90,11 +93,23 @@ export function createFileList({
   }
 
   function hideResult() {
+    zip.reset();
     result.hidden = true;
     singleDownloadBtn.hidden = true;
     singleDownloadBtn.removeAttribute("href");
     singleDownloadBtn.removeAttribute("download");
     zipBtn.hidden = true;
+  }
+
+  function invalidateOutputs() {
+    if (working || result.hidden) return;
+    hideResult();
+    for (const item of items) {
+      if (!item.output) continue;
+      clearItemResult(item);
+      onDiscardOutput(item);
+      setStatus(item, idleText(item));
+    }
   }
 
   function refresh() {
@@ -105,21 +120,39 @@ export function createFileList({
     fileList.hidden = !has;
     options.hidden = !has;
     action.textContent = label(items);
-    action.disabled = working || !canRun(items);
+    action.disabled = working || pendingAdds > 0 || !canRun(items);
     if (!has) hideResult();
     onChange();
   }
 
   function busy(on) {
     working = on;
-    action.disabled = on || !canRun(items);
+    options.inert = on;
+    action.disabled = on || pendingAdds > 0 || !canRun(items);
     addBtn.disabled = on;
     fileInput.disabled = on;
     for (const item of items) item.remove.disabled = on;
   }
 
   async function addFiles(files) {
-    const { entries, message } = await prepare(files);
+    if (working) return;
+    const version = listVersion;
+    pendingAdds++;
+    action.disabled = true;
+    let prepared;
+    try {
+      prepared = await prepare(files);
+    } catch {
+      if (version === listVersion) showMsg("error", "Couldn't read the selected files. Try choosing them again.");
+      return;
+    } finally {
+      if (version === listVersion) {
+        pendingAdds--;
+        action.disabled = working || pendingAdds > 0 || !canRun(items);
+      }
+    }
+    if (version !== listVersion) return;
+    const { entries, message } = prepared;
     for (const entry of entries) {
       const li = template.content.firstElementChild.cloneNode(true);
       const item = {
@@ -221,11 +254,12 @@ export function createFileList({
 
   function clearAll() {
     batch++;
+    listVersion++;
+    pendingAdds = 0;
     runner?.cancel();
     for (const item of items) clearItemResult(item);
     items = [];
     fileList.replaceChildren();
-    zip.reset();
     onClear();
     busy(false);
     hideMsg();
@@ -237,6 +271,7 @@ export function createFileList({
     fileInput.disabled = true;
   }
 
+  options.addEventListener("input", invalidateOutputs);
   bindDropzone(dz, fileInput, addFiles);
   bindWorkspaceDrop(panel, addFiles, () => !working && items.length > 0);
   addBtn.addEventListener("click", () => fileInput.click());
@@ -250,6 +285,7 @@ export function createFileList({
     setOutput,
     setSaving,
     setFlag,
+    invalidateOutputs,
     runEach,
     runWorkers,
     showMsg,

@@ -42,6 +42,13 @@ const list = createFileList({
   isError: (item) => !item.meta.ok,
   setup,
   summarize,
+  onDiscardOutput: (item) => {
+    item.meta = item.origMeta;
+    item.cleaned = false;
+    item.hasData = item.meta.groups.length > 0;
+    item.toggle.hidden = !item.hasData;
+    renderDetails(item);
+  },
   onChange: () => {
     const tilted = readable(list.items).some((i) => i.origMeta.orientation > 1);
     orientationRow.hidden = !tilted;
@@ -139,14 +146,15 @@ function removedText(meta, removed) {
   return names.join(", ");
 }
 
-async function strip(item, opts) {
+async function strip(item, opts, current) {
   let bytes;
   try {
     bytes = new Uint8Array(await item.file.arrayBuffer());
   } catch {
-    list.setStatus(item, "Couldn't read this file.", "error");
+    if (current()) list.setStatus(item, "Couldn't read this file.", "error");
     return;
   }
+  if (!current()) return;
   const r = stripMetadata(bytes, opts);
   if (!r.ok) {
     list.setStatus(item, r.error, "error");
@@ -187,5 +195,5 @@ function summarize(done, before, after) {
 
 stripBtn.addEventListener("click", () => {
   const opts = { keepOrientation: keepOrientation.checked, removeIcc: removeIcc.checked };
-  list.runEach(readable(list.items), (item) => strip(item, opts), "Some images couldn't be processed. See the list above.");
+  list.runEach(readable(list.items), (item, current) => strip(item, opts, current), "Some images couldn't be processed. See the list above.");
 });

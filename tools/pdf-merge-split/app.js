@@ -154,6 +154,7 @@ function updateControls() {
       ? "Each comma-separated range becomes a file (z means the last page)."
       : MODE_TEXT[m].hint;
   runBtn.textContent = MODE_TEXT[m].button;
+  options.inert = working;
   const active = m === "merge" ? items : items.slice(0, 1);
   const usable = m === "merge" ? items.length >= 2 : items.length >= 1;
   runBtn.disabled = working || !usable || active.some((it) => it.state !== "ready");
@@ -385,10 +386,21 @@ async function run() {
     );
     return;
   }
-  await finish(p, r.results, token);
-  if (token !== runToken) return;
-  working = false;
-  renderList();
+  try {
+    await finish(p, r.results, token);
+  } catch {
+    if (token === runToken) {
+      clearResult();
+      showMsg("error", r.results.length > 1
+        ? "Couldn't prepare the ZIP. Try splitting fewer pages at a time."
+        : "Couldn't prepare the download. Try again.");
+    }
+  } finally {
+    if (token === runToken) {
+      working = false;
+      renderList();
+    }
+  }
 }
 
 async function finish(p, results, token) {

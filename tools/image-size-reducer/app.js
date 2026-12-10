@@ -319,6 +319,7 @@ heightInput.addEventListener("input", () => {
   updateActionLabel();
 });
 lockBtn.addEventListener("click", () => {
+  list.invalidateOutputs();
   setLocked(!isLocked());
   syncLinked();
   updateSizeNote();
