@@ -39,6 +39,7 @@ const flipVBtn = $("flipVBtn");
 const saveBtn = $("saveBtn");
 const result = $("result");
 const resultFlag = $("resultFlag");
+const resultNote = $("resultNote");
 const downloadBtn = $("downloadBtn");
 const { showMsg, hideMsg } = createStatus($("msg"));
 
@@ -354,26 +355,24 @@ function resizeCrop(handle, start, p) {
     const sy = handle.includes("n") ? -1 : 1;
     const maxW = Math.min(sx > 0 ? W - ax : ax, (sy > 0 ? H - ay : ay) * r);
     let w = Math.max(sx * (px - ax), sy * (py - ay) * r, 0);
-    w = clamp(w, Math.min(min, maxW), maxW);
-    const h = w / r;
-    const x = sx > 0 ? ax : ax - w;
-    const y = sy > 0 ? ay : ay - h;
-    return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+    w = Math.max(1, Math.min(Math.round(clamp(w, Math.min(min, maxW), maxW)), Math.floor(maxW)));
+    const h = Math.max(1, Math.round(w / r));
+    return { x: sx > 0 ? ax : ax - w, y: sy > 0 ? ay : ay - h, w, h };
   }
 
   if (handle === "e" || handle === "w") {
     const maxW = Math.min(handle === "e" ? W - left : right, H * r);
-    const w = clamp(handle === "e" ? px - left : right - px, Math.min(min, maxW), maxW);
-    const h = w / r;
+    const w = Math.max(1, Math.min(Math.round(clamp(handle === "e" ? px - left : right - px, Math.min(min, maxW), maxW)), Math.floor(maxW)));
+    const h = Math.max(1, Math.round(w / r));
     const cy = top + start.h / 2;
-    return { x: Math.round(handle === "e" ? left : right - w), y: Math.round(clamp(cy - h / 2, 0, H - h)), w: Math.round(w), h: Math.round(h) };
+    return { x: handle === "e" ? left : right - w, y: Math.round(clamp(cy - h / 2, 0, H - h)), w, h };
   }
 
   const maxH = Math.min(handle === "s" ? H - top : bottom, W / r);
-  const h = clamp(handle === "s" ? py - top : bottom - py, Math.min(min, maxH), maxH);
-  const w = h * r;
+  const h = Math.max(1, Math.min(Math.round(clamp(handle === "s" ? py - top : bottom - py, Math.min(min, maxH), maxH)), Math.floor(maxH)));
+  const w = Math.max(1, Math.round(h * r));
   const cx = left + start.w / 2;
-  return { x: Math.round(clamp(cx - w / 2, 0, W - w)), y: Math.round(handle === "s" ? top : bottom - h), w: Math.round(w), h: Math.round(h) };
+  return { x: Math.round(clamp(cx - w / 2, 0, W - w)), y: handle === "s" ? top : bottom - h, w, h };
 }
 
 canvas.addEventListener("pointerdown", (e) => {
@@ -462,9 +461,17 @@ function onCropInput(key) {
 
 for (const key of Object.keys(cropInputs)) cropInputs[key].addEventListener("change", () => onCropInput(key));
 
+let inputError = false;
+
+function showInputError(text) {
+  inputError = true;
+  showMsg("error", text);
+}
+
 function clearResult() {
   editVersion++;
-  if (saveBtn.disabled) hideMsg();
+  if (saveBtn.disabled || inputError) hideMsg();
+  inputError = false;
   result.hidden = true;
   if (downloadUrl) URL.revokeObjectURL(downloadUrl);
   downloadUrl = null;
@@ -649,16 +656,16 @@ saveBtn.addEventListener("click", async () => {
   const width = outputWidth.valueAsNumber;
   const height = outputHeight.valueAsNumber;
   if (!outputWidth.validity.valid || !outputHeight.validity.valid || (exact && !(width > 0 && height > 0))) {
-    showMsg("error", "Enter both output dimensions as whole numbers from 1 to 16,384 pixels.");
+    showInputError("Enter both output dimensions as whole numbers from 1 to 16,384 pixels.");
     return;
   }
   if (exact && width * height > MAX_PIXELS) {
-    showMsg("error", "Choose output dimensions of 16 megapixels or less.");
+    showInputError("Choose output dimensions of 16 megapixels or less.");
     return;
   }
   const limit = Math.floor(Number(maxKB.value) * 1000);
   if (!maxKB.validity.valid || (maxKB.value && !Number.isSafeInteger(limit))) {
-    showMsg("error", "Enter a positive file size limit in KB.");
+    showInputError("Enter a positive file size limit in KB.");
     return;
   }
   saveBtn.disabled = true;
@@ -690,13 +697,15 @@ saveBtn.addEventListener("click", async () => {
     $("statBefore").textContent = formatBytes(file.size);
     $("statAfter").textContent = formatBytes(blob.size);
     const notes = [];
-    if (limit) {
-      if (blob.size <= limit) notes.push(`Fits the ${maxKB.value} KB limit.`);
-      else notes.push(`The file is over the ${maxKB.value} KB limit at these dimensions. ${gotKind === "png" ? "Choose JPG or WebP to adjust quality." : "Try smaller output dimensions."}`);
+    const fits = limit > 0 && blob.size <= limit;
+    if (limit && !fits) {
+      notes.push(`The file is over the ${maxKB.value} KB limit at these dimensions. ${gotKind === "png" ? "Choose JPG or WebP to adjust quality." : "Try smaller output dimensions."}`);
     }
     if (!exact && k < 1) notes.push(`The result was scaled down from ${crop.w} × ${crop.h} px to stay under this tool's limit of 16 megapixels.`);
     if (gotKind !== kind) notes.push(`This browser can't save ${kind === "webp" ? "WebP" : "JPG"} files, so the image was saved as ${gotKind.toUpperCase()}.`);
     if (blob.size > file.size) notes.push("The new file is larger than the original. Lower the quality or choose JPG or WebP to make it smaller.");
+    resultNote.textContent = fits ? `Fits the ${maxKB.value} KB limit.` : "";
+    resultNote.hidden = !fits;
     resultFlag.textContent = notes.join(" ");
     resultFlag.hidden = notes.length === 0;
     hideMsg();

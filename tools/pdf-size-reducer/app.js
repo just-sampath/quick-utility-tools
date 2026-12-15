@@ -45,6 +45,7 @@ const tool = createPdfFileTool({
     options.hidden = true;
   },
   onBusy: (on) => {
+    options.inert = on;
     compressBtn.disabled = on;
   },
 });

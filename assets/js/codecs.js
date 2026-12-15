@@ -47,6 +47,7 @@ const loadOxipng = lazy(async () => {
 
 const loadImageQ = lazy(() => import(IMAGE_Q));
 
+let libheifReady = false;
 const loadLibheif = lazy(async () => {
   const { default: factory } = await import(LIBHEIF);
   return await factory();
@@ -191,6 +192,7 @@ export async function encodePng(imageData, colors) {
 
 export async function decodeHeic(bytes) {
   const libheif = await loadLibheif();
+  libheifReady = true;
   const decoder = new libheif.HeifDecoder();
   let images = [];
   try {
@@ -235,7 +237,7 @@ export async function decodeImage(file, kind, progress = () => {}) {
   } catch {
     if (kind !== "heic") throw new JobError(kind === "avif" ? "avif" : "decode");
   }
-  progress("Loading the HEIC decoder (first time only)…");
+  if (!libheifReady) progress("Loading the HEIC decoder (first time only)…");
   try {
     return await createImageBitmap(await decodeHeic(await file.arrayBuffer()));
   } catch {

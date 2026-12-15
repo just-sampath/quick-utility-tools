@@ -41,6 +41,7 @@ const tool = createPdfFileTool({
   },
   onBusy: (on) => {
     working = on;
+    metaWrap.inert = on;
     syncButtons();
   },
 });

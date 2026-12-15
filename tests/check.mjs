@@ -155,6 +155,35 @@ await section("Image already under its limit", async () => {
   }
 });
 
+await section("Crop drag keeps the chosen ratio", () => {
+  const app = read("tools/image-crop-rotate/app.js");
+  const start = app.indexOf("function resizeCrop(");
+  const body = app.slice(start, app.indexOf("\n}\n", start) + 2);
+  const W = 1200;
+  const H = 900;
+  let broken = "";
+  for (const r of [16 / 9, 4 / 3, 1, 3 / 2, 9 / 16]) {
+    const resizeCrop = new Function("dims", "ratioValue", "MIN_CROP", "clamp", `${body}; return resizeCrop;`)(
+      () => ({ W, H }), () => r, 48, (v, lo, hi) => Math.min(hi, Math.max(lo, v)));
+    for (const handle of ["se", "nw", "ne", "sw", "e", "w", "n", "s"]) {
+      for (let p = 3; p < 1200 && !broken; p += 0.37) {
+        const c = resizeCrop(handle, { x: 300, y: 200, w: 320, h: Math.round(320 / r) }, { x: p, y: p * 0.71 });
+        const fromW = Math.max(1, Math.round(c.w / r));
+        const fromH = Math.max(1, Math.round(c.h * r));
+        const inside = c.x >= 0 && c.y >= 0 && c.x + c.w <= W && c.y + c.h <= H && [c.x, c.y, c.w, c.h].every(Number.isInteger);
+        if (!inside || (c.h !== fromW && c.w !== fromH)) broken = `${handle} ${r.toFixed(3)} ${JSON.stringify(c)}`;
+      }
+    }
+  }
+  check("dragging a crop edge or corner gives the size typing that width or height would", !broken, broken);
+});
+
+await section("Settings lock while a tool works", () => {
+  for (const [tool, el] of [["images-to-pdf", "options"], ["pdf-size-reducer", "options"], ["pdf-target-size", "options"], ["pdf-password-adder", "form"], ["pdf-metadata-editor", "metaWrap"]]) {
+    check(`${tool} locks its settings while it works`, read(`tools/${tool}/app.js`).includes(`${el}.inert = on;`));
+  }
+});
+
 await section("ZIP writer", async () => {
   const { crc32, makeZip } = await importModule("assets/js/zip.js");
   check("crc32 check value", crc32(ascii("123456789")) === 0xcbf43926);
@@ -508,6 +537,11 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   check("Images to PDF makes A3 landscape pages", (await box({ page: "a3", orientation: "landscape" })) === "0 0 1191 842");
   check("Images to PDF makes US Legal pages", (await box({ page: "legal", orientation: "portrait" })) === "0 0 612 1008");
   check("Images to PDF makes A5 pages", (await box({ page: "a5", orientation: "portrait" })) === "0 0 420 595");
+  const twelveBit = Uint8Array.from(bare);
+  const sof = twelveBit.findIndex((v, i) => v === 0xff && twelveBit[i + 1] === 0xc0);
+  twelveBit[sof + 4] = 12;
+  const deep = await toPdf(twelveBit);
+  check("Images to PDF doesn't embed a 12-bit JPEG as an 8-bit one", sof > 0 && !(deep && Buffer.from(deep).includes("/DCTDecode")));
   delete globalThis.self;
 });
 

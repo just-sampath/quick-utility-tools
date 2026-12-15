@@ -55,6 +55,11 @@ function resetResult() {
   pdfUrl = null;
 }
 
+function lock(on) {
+  busy = on;
+  options.inert = on;
+}
+
 function render() {
   fileList.replaceChildren();
   items.forEach((item, i) => {
@@ -162,7 +167,7 @@ function addFiles(files) {
 }
 
 async function convert() {
-  busy = true;
+  lock(true);
   resetResult();
   for (const item of items) item.error = null;
   render();
@@ -205,7 +210,7 @@ async function convert() {
   } catch {
     showMsg("error", ERRORS.crashed);
   } finally {
-    busy = false;
+    lock(false);
     render();
   }
 }
