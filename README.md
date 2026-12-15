@@ -80,6 +80,17 @@ Shows and edits the title, author, subject, keywords, creator, producer and crea
 - **Strip all metadata** removes the Info dictionary and the XMP metadata stream from the catalog. Saving alone leaves any XMP stream in place, and the page says when one is present.
 - Uses the same qpdf engine as the other PDF tools. Password-protected PDFs ask for the password and keep it on the saved copy.
 
+### PDF Safety Check
+
+Reads a PDF and reports the features most often misused in harmful files, without opening it in a PDF app.
+
+- **JavaScript**: every script in the file, with where it runs (when the file opens, when a page opens, on a link, button or form field, on a bookmark) and its code.
+- **Actions that run on their own**: anything set to start without a click, such as the file's open action, page open and close actions, and document scripts. Simple ones like jumping to a page are listed but not flagged.
+- **Opens programs or other files** (Launch, GoToR, GoToE and ImportData actions), **attached files** with their names and sizes, **form buttons that send data** and where to, and **dynamic XFA forms**.
+- **Web links** and **encryption** (method, whether it needs a password to open, and what it blocks) are listed for information. Video, sound and 3D content and minor structural errors are noted when present.
+- Nothing in the file is run or opened: names, links and scripts are shown as plain text. It isn't a virus scan, and the page says so.
+- Uses the same qpdf engine as the other PDF tools (`--json=2`). A PDF that needs a password to open asks for it first.
+
 ### Images to PDF
 
 Combines images into one PDF, one image per page. No PDF library is loaded: the file is written by a small PDF writer in this repo.
@@ -189,6 +200,7 @@ tools/pdf-to-images/           tool page and UI script (pdf.js on the page, no w
 tools/pdf-merge-split/         tool page, UI script and merge/split worker
 tools/pdf-page-organizer/      tool page, UI script and organize worker
 tools/pdf-metadata-editor/     tool page, UI script and metadata worker
+tools/pdf-safety-check/        tool page, UI script and safety check worker
 tools/images-to-pdf/           tool page, UI script, convert worker and small PDF writer
 tools/image-size-reducer/      tool page, UI script and compress worker
 tools/image-target-size/       tool page, UI script and target size worker

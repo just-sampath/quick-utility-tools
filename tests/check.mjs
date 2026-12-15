@@ -350,6 +350,24 @@ async function longPdf(count) {
   return new Uint8Array(await pdf.finish(catalogId, infoId).arrayBuffer());
 }
 
+async function activePdf() {
+  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const pdf = createPdf();
+  const [catalogId, pagesId, pageId, contentId, openId, scriptId, fileId, specId, linkId, fieldId, infoId] = Array.from({ length: 11 }, () => pdf.reserve());
+  pdf.object(contentId, "", new TextEncoder().encode("q 0 0 1 rg 50 50 100 100 re f Q"));
+  pdf.object(openId, "<< /S /JavaScript /JS (app.alert\\('hi'\\);) /Next << /S /Launch /F (calc.exe) >> >>");
+  pdf.object(scriptId, "", new TextEncoder().encode("this.print({bUI: false});"));
+  pdf.object(fileId, "/Type /EmbeddedFile /Params << /Size 11 >>", new TextEncoder().encode("hello world"));
+  pdf.object(specId, `<< /Type /Filespec /F (note.txt) /UF (note.txt) /EF << /F ${fileId} 0 R >> >>`);
+  pdf.object(linkId, "<< /Type /Annot /Subtype /Link /Rect [0 0 100 100] /A << /S /URI /URI (https://example.com/a) >> >>");
+  pdf.object(fieldId, "<< /Type /Annot /Subtype /Widget /FT /Btn /Ff 65536 /T (Send) /Rect [0 200 100 240] /A << /S /SubmitForm /F (https://example.com/collect) >> >>");
+  pdf.object(pageId, `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 612 792] /Contents ${contentId} 0 R /Annots [${linkId} 0 R ${fieldId} 0 R] /AA << /O << /S /JavaScript /JS ${scriptId} 0 R >> >> >>`);
+  pdf.object(pagesId, `<< /Type /Pages /Count 1 /Kids [${pageId} 0 R] >>`);
+  pdf.object(catalogId, `<< /Type /Catalog /Pages ${pagesId} 0 R /OpenAction ${openId} 0 R /AcroForm << /Fields [${fieldId} 0 R] >> /Names << /EmbeddedFiles << /Names [(note.txt) ${specId} 0 R] >> /JavaScript << /Names [(init) << /S /JavaScript /JS (var ready = true;) >>] >> >> >>`);
+  pdf.object(infoId, "<< /Producer (Quick Utility Tools) >>");
+  return new Uint8Array(await pdf.finish(catalogId, infoId).arrayBuffer());
+}
+
 await section("PDF tools (real worker files on the pinned qpdf build)", async () => {
   const engine = await cachedEngine();
   const plain = await samplePdf();
@@ -358,6 +376,7 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   const mergeSplit = loadWorker("tools/pdf-merge-split/merge-split-worker.js", engine);
   const organizer = loadWorker("tools/pdf-page-organizer/organize-worker.js", engine);
   const metadata = loadWorker("tools/pdf-metadata-editor/metadata-worker.js", engine);
+  const safety = loadWorker("tools/pdf-safety-check/safety-worker.js", engine);
   const reducer = loadWorker("tools/pdf-size-reducer/compress-worker.js", engine);
   const fitter = loadWorker("tools/pdf-target-size/target-worker.js", engine);
   const q = await remover.qpdf();
@@ -432,6 +451,31 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   check("metadata asks for a password", r.needsPassword === true);
   r = await metadata.run({ op: "write", bytes: buf(user), password, changes: { "/Title": "Locked" } });
   check("metadata keeps the password", r.ok && inspectPdf(q, new Uint8Array(r.bytes), password)?.info["/Title"] === "u:Locked");
+
+  r = await safety.run({ bytes: buf(plain), password: "" });
+  check("safety check finds nothing in a plain PDF", r.ok && r.pages === 3 && r.actions.length === 0 && r.attachments.length === 0 && !r.xfa && !r.encryption.encrypted && !r.warnings, JSON.stringify(r));
+  const active = await activePdf();
+  q.FS.writeFile("/check.pdf", active);
+  check("active test PDF passes qpdf --check", q.callMain(["--check", "/check.pdf"]) === 0);
+  r = await safety.run({ bytes: buf(active), password: "" });
+  const kinds = (kind) => (r.ok ? r.actions.filter((a) => a.kind === kind) : []);
+  const on = (a) => a.triggers.map((t) => t.on + (t.page || "")).join(",");
+  const scripts = kinds("script");
+  check("safety check finds the open action script and its Launch", scripts.some((a) => a.code === "app.alert('hi');" && on(a) === "open" && a.auto) && kinds("launch").some((a) => a.target === "calc.exe" && on(a) === "open" && a.auto), JSON.stringify(r.actions));
+  check("safety check finds the document script", scripts.some((a) => a.code === "var ready = true;" && on(a) === "docscript"));
+  check("safety check reads a page open script stored as a stream", scripts.some((a) => a.code === "this.print({bUI: false});" && on(a) === "pageopen1" && a.auto));
+  check("safety check lists links and form submits without counting them as automatic", kinds("uri").some((a) => a.target === "https://example.com/a" && on(a) === "link1" && !a.auto) && kinds("submit").some((a) => a.target === "https://example.com/collect" && on(a) === "field1" && !a.auto));
+  check("safety check lists attachments with their size", r.ok && r.attachments.length === 1 && r.attachments[0].name === "note.txt" && r.attachments[0].size === 11, JSON.stringify(r.attachments));
+  r = await safety.run({ bytes: buf(user), password: "" });
+  check("safety check asks for a password", r.needsPassword === true);
+  r = await safety.run({ bytes: buf(user), password: "wrong" });
+  check("safety check reports a wrong password", r.wrongPassword === true);
+  r = await safety.run({ bytes: buf(user), password });
+  check("safety check reports AES-256 that needs a password", r.ok && r.encryption.encrypted && r.encryption.needsPassword && r.encryption.method === "AESv3" && r.encryption.blocks.length === 0, JSON.stringify(r.encryption));
+  r = await safety.run({ bytes: buf(owner), password: "" });
+  check("safety check reports an owner-only PDF and the printing block", r.ok && r.encryption.encrypted && !r.encryption.needsPassword && r.encryption.blocks.includes("print"), JSON.stringify(r.encryption));
+  r = await safety.run({ bytes: buf(damaged), password: "" });
+  check("safety check treats a damaged file as damaged", !r.ok && !r.needsPassword && !r.wrongPassword && !r.fatal, JSON.stringify(r));
 
   r = await reducer.run({ bytes: buf(plain), password: "", preset: "lossless" });
   check("size reducer lossless pass", r.ok && inspectPdf(q, new Uint8Array(r.bytes))?.pages.length === 3);
