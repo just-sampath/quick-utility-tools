@@ -305,8 +305,9 @@ function report(r) {
   resultLead.textContent = found
     ? "Read the details below before you open this file in a PDF app."
     : "No scripts, automatic actions, attached files or links to programs.";
-  iconClean.hidden = Boolean(found);
-  iconFound.hidden = !found;
+  // SVG elements have no hidden property, so set the attribute itself.
+  iconClean.toggleAttribute("hidden", Boolean(found));
+  iconFound.toggleAttribute("hidden", !found);
   result.classList.toggle("is-warn", Boolean(found));
   statBefore.textContent = (r.pages || 0).toLocaleString();
   statAfter.textContent = formatBytes(tool.size);
