@@ -28,6 +28,7 @@ const tool = createPdfFileTool({
     form.hidden = true;
   },
   onBusy: (on) => {
+    form.inert = on;
     protectBtn.disabled = on;
   },
 });

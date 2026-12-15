@@ -68,6 +68,7 @@ function jpegInfo(b) {
     const isSof = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
     if (isSof) {
       info.baselineOrProgressive = marker === 0xc0 || marker === 0xc1 || marker === 0xc2;
+      info.precision = b[pos + 4];
       info.height = (b[pos + 5] << 8) | b[pos + 6];
       info.width = (b[pos + 7] << 8) | b[pos + 8];
       info.components = b[pos + 9];
@@ -119,6 +120,7 @@ async function prepare(file, progress) {
     const direct =
       info &&
       info.baselineOrProgressive &&
+      info.precision === 8 &&
       info.orientation === 1 &&
       (info.components === 1 || info.components === 3) &&
       info.width * info.height <= MAX_PIXELS;
