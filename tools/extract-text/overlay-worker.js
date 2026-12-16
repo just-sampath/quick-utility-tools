@@ -44,9 +44,8 @@ function textLayerUpdate(json, layers, font) {
         encoder.encode(layer.ops),
       ),
     );
-    const before = add(stream({}, encoder.encode("q\n")));
-    const after = add(stream({}, encoder.encode(`\nQ\n${name} Do\n`)));
-    out[`obj:${info.object}`] = { value: { ...page, "/Resources": { ...resources, "/XObject": xobjects }, "/Contents": [before, ...info.contents, after] } };
+    const first = add(stream({}, encoder.encode(`q\n${name} Do\nQ\n`)));
+    out[`obj:${info.object}`] = { value: { ...page, "/Resources": { ...resources, "/XObject": xobjects }, "/Contents": [first, ...info.contents] } };
   }
   return { qpdf: [head, out] };
 }

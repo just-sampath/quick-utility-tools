@@ -64,7 +64,7 @@
 
     <div class="panel">
       <label class="dropzone" id="dropzone">
-        <input type="file" id="fileInput" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp,.avif,.heic,.heif,application/pdf,.pdf" multiple class="visually-hidden">
+        <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,image/gif,image/heic,image/heif,image/avif,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif,application/pdf,.pdf" multiple class="visually-hidden">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 9h8M8 12h8M8 15h5"/></svg>
         <strong>Choose images or PDFs, or drop them here</strong>
         <span>Your files stay on this device</span>
@@ -83,14 +83,14 @@
       <ul class="file-list" id="fileList" hidden></ul>
 
       <div class="options" id="options" hidden>
-        <fieldset class="field">
+        <fieldset class="field" aria-describedby="langHint">
           <legend class="field-label">Languages in your files (up to 3)</legend>
           <div class="lang-grid" id="langGrid"></div>
           <p class="hint" id="langHint"></p>
         </fieldset>
 
         <div class="field">
-          <label class="check-row"><input type="checkbox" id="photoMode"><span>Photo mode</span></label>
+          <label class="check-row"><input type="checkbox" id="photoMode" aria-describedby="photoHint"><span>Photo mode</span></label>
           <p class="hint" id="photoHint"></p>
         </div>
 

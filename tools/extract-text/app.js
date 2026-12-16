@@ -33,7 +33,7 @@ import {
   checkDevice,
 } from "./engines.js";
 import { buildPdf, createEncoder, textOps, layerMatrix, fontFile, toUnicodeCmap } from "./searchable-pdf.js";
-import { imagesOnPage, ocrNeed, extraLines } from "./page-scan.js";
+import { imagesOnPage, drawnPaths, unturn, ocrNeed, imageRegions, textBoxes, outsideText } from "./page-scan.js";
 
 initTheme(document.querySelector(".theme-toggle"));
 
@@ -76,7 +76,8 @@ const outputs = $("outputs");
 const itemTemplate = $("itemTemplate");
 const outTemplate = $("outTemplate");
 
-const { showMsg, hideMsg } = createStatus($("msg"));
+const msgBox = $("msg");
+const { showMsg, hideMsg } = createStatus(msgBox);
 const overlayRunner = createJobRunner("./overlay-worker.js");
 
 const ERRORS = {
@@ -108,6 +109,8 @@ const MAX_SIDE = 16384;
 const MAX_PAGE_PT = 14400;
 const LOW_CONFIDENCE = 60;
 const UNCLEAR_SHARE = 0.1;
+const TURNS = [90, 180, 270];
+const TURN_GAIN = 15;
 const SLOW_PAGE_MS = 20000;
 const LANG_KEY = "ocrLanguages";
 const PHOTO_KEY = "ocrPhotoMode";
@@ -226,7 +229,7 @@ async function updateSizes(codes, photoOn) {
     return;
   }
   const files = engineFiles(codes, photoOn);
-  const [missing, saved] = await Promise.all([missingFiles(files), savedBytes()]);
+  const [missing, saved] = await Promise.all([missingFiles(files).catch(() => files), savedBytes().catch(() => 0)]);
   if (token !== hintToken) return;
   const full = codes.length >= MAX_LANGUAGES ? ` You can pick up to ${MAX_LANGUAGES} languages at a time.` : "";
   if (!missing.length) langHint.textContent = `Everything needed is already downloaded.${full}`;
@@ -320,6 +323,10 @@ async function addFiles(files) {
     if (info.kind) added.push({ file, pdf: false, kind: info.kind, dpi: info.dpi || 0, error: null });
     else skipped++;
   }
+  if (busy) {
+    showMsg("info", "Those files weren't added because text is being read. Add them again when it's done.");
+    return;
+  }
   items.push(...added);
   changed();
   if (skipped) showMsg("error", `Skipped ${skipped} file${skipped > 1 ? "s" : ""} that ${skipped > 1 ? "aren't images or PDFs" : "isn't an image or PDF"}.`);
@@ -397,6 +404,10 @@ function askConsent(missing, all, codes, photoOn) {
   });
 }
 
+function checkStop() {
+  if (stopping) throw new Stopped();
+}
+
 function guard(promise) {
   return Promise.race([promise, new Promise((_, reject) => (stopRun = () => reject(new Stopped())))]);
 }
@@ -421,6 +432,7 @@ async function startTesseract(codes) {
     const workerPath = new URL(`./ocr-worker.js#${new URLSearchParams({ core: urls[1], worker: urls[2] })}`, import.meta.url).href;
     let fail;
     const failed = new Promise((_, reject) => (fail = reject));
+    failed.catch(() => {});
     const worker = await Promise.race([
       lib.createWorker(langs, 1, {
         workerPath,
@@ -464,26 +476,32 @@ async function startPhoto(codes) {
 }
 
 async function ensureEngine(job) {
+  checkStop();
   if (job.ready) return true;
   if (job.declined) return false;
-  const files = engineFiles(job.codes, job.photoOn);
-  const missing = await missingFiles(files);
-  if (missing.length) {
-    const answer = await askConsent(missing, files, job.codes, job.photoOn);
-    if (stopping) throw new Stopped();
-    if (!answer.ok) {
-      job.declined = true;
-      job.note = answer.note || null;
-      return false;
+  for (let attempt = 0; ; attempt++) {
+    const files = engineFiles(job.codes, job.photoOn);
+    const missing = await missingFiles(files);
+    if (missing.length) {
+      const answer = await askConsent(missing, files, job.codes, job.photoOn);
+      checkStop();
+      if (!answer.ok) {
+        job.declined = true;
+        job.note = answer.note || null;
+        return false;
+      }
     }
-  }
-  say("Starting the text reader…");
-  try {
-    if (job.photoOn) await guard(startPhoto(job.codes));
-    else await guard(startTesseract(job.codes));
-  } catch (err) {
-    if (stopping || err instanceof Stopped || err instanceof DownloadError) throw err;
-    throw new EngineFailed(String(err?.message || err));
+    say("Starting the text reader…");
+    try {
+      if (job.photoOn) await guard(startPhoto(job.codes));
+      else await guard(startTesseract(job.codes));
+      break;
+    } catch (err) {
+      if (stopping || err instanceof Stopped) throw err;
+      if (err instanceof DownloadError && err.code === "evicted" && attempt === 0) continue;
+      if (err instanceof DownloadError) throw err;
+      throw new EngineFailed(String(err?.message || err));
+    }
   }
   job.ready = true;
   return true;
@@ -516,9 +534,53 @@ async function readCanvas(canvas, photoOn) {
   return fromTesseract(data, canvas.width, canvas.height);
 }
 
+function turnCanvas(canvas, deg) {
+  const out = document.createElement("canvas");
+  const side = deg !== 180;
+  out.width = side ? canvas.height : canvas.width;
+  out.height = side ? canvas.width : canvas.height;
+  const ctx = out.getContext("2d", { alpha: false });
+  if (deg === 90) ctx.translate(canvas.height, 0);
+  else if (deg === 180) ctx.translate(canvas.width, canvas.height);
+  else ctx.translate(0, canvas.width);
+  ctx.rotate(deg === 270 ? -Math.PI / 2 : (deg * Math.PI) / 180);
+  ctx.drawImage(canvas, 0, 0);
+  return out;
+}
+
+async function readUpright(canvas, photoOn) {
+  const first = await readCanvas(canvas, photoOn);
+  if (first.conf >= LOW_CONFIDENCE || (!first.text && !first.unclear)) return first;
+  let best = null;
+  for (const deg of TURNS) {
+    checkStop();
+    const turned = turnCanvas(canvas, deg);
+    try {
+      const page = await readCanvas(turned, photoOn);
+      if ([...page.text].length >= 0.2 * [...first.text].length && (!best || page.conf > best.page.conf)) best = { page, deg };
+    } finally {
+      turned.width = turned.height = 0;
+    }
+  }
+  if (!best || best.page.conf < first.conf + TURN_GAIN) return first;
+  const back = unturn(best.deg, canvas.width, canvas.height);
+  const mapQuad = (q) => [0, 2, 4, 6].flatMap((i) => back(q[i], q[i + 1]));
+  const lines = best.page.lines.map((l) => ({ ...l, words: l.words.map((w) => ({ ...w, quad: mapQuad(w.quad) })) }));
+  return { ...best.page, lines, width: canvas.width, height: canvas.height, turned: best.deg };
+}
+
 function say(text) {
   showMsg("info", text, true);
-  progressNote = (p) => showMsg("info", `${text} ${Math.round(100 * Math.min(1, p))}%`, true);
+  const pct = document.createElement("span");
+  pct.setAttribute("aria-hidden", "true");
+  msgBox.append(pct);
+  let shown = -1;
+  progressNote = (p) => {
+    const n = Math.round(100 * Math.min(1, p));
+    if (n === shown || !pct.isConnected) return;
+    shown = n;
+    pct.textContent = ` ${n}%`;
+  };
 }
 
 function fitScale(viewport) {
@@ -564,10 +626,12 @@ async function drawImage(item) {
 async function readImageItem(item, job, label) {
   if (!(await ensureEngine(job))) throw Object.assign(new Error("noReader"), { code: "noReader" });
   const { canvas, ptW, ptH, capped } = await drawImage(item);
+  if (stopping) canvas.width = canvas.height = 0;
+  checkStop();
   say(label);
   const started = performance.now();
   try {
-    const page = await readCanvas(canvas, job.photoOn);
+    const page = await readUpright(canvas, job.photoOn);
     return {
       text: page.text,
       pages: 1,
@@ -587,6 +651,38 @@ function joinLines(lines) {
   return lines.map((l) => l.text ?? l.words.map((w) => w.text).join(" ")).join("\n");
 }
 
+function cropCanvas(canvas, r) {
+  const crop = document.createElement("canvas");
+  crop.width = r.x1 - r.x0;
+  crop.height = r.y1 - r.y0;
+  crop.getContext("2d", { alpha: false }).drawImage(canvas, r.x0, r.y0, crop.width, crop.height, 0, 0, crop.width, crop.height);
+  return crop;
+}
+
+const shiftQuad = (q, dx, dy) => q.map((v, i) => v + (i % 2 ? dy : dx));
+
+async function readRegions(canvas, regions, photoOn) {
+  const lines = [];
+  let chars = 0;
+  let conf = 0;
+  let unclear = 0;
+  for (const r of regions) {
+    checkStop();
+    const crop = cropCanvas(canvas, r);
+    try {
+      const part = await readCanvas(crop, photoOn);
+      for (const line of part.lines) lines.push({ ...line, words: line.words.map((w) => ({ ...w, quad: shiftQuad(w.quad, r.x0, r.y0) })) });
+      const n = [...part.text].length;
+      chars += n;
+      conf += n * part.conf;
+      unclear += n * (part.unclear || 0);
+    } finally {
+      crop.width = crop.height = 0;
+    }
+  }
+  return { text: joinLines(lines), lines, conf: chars ? conf / chars : 0, unclear: chars ? unclear / chars : 0, width: canvas.width, height: canvas.height };
+}
+
 async function readPdfItem(item, job, label) {
   const doc = await openPdf(new Uint8Array(await item.file.arrayBuffer()));
   const OPS = await pdfOps();
@@ -598,15 +694,16 @@ async function readPdfItem(item, job, label) {
   let slow = false;
   try {
     for (let n = 1; n <= doc.numPages; n++) {
+      checkStop();
+      say(doc.numPages > 1 ? `${label}, page ${n} of ${doc.numPages}…` : `${label}…`);
       const page = await doc.getPage(n);
-      const own = nativeText(await page.getTextContent());
+      const content = await page.getTextContent();
+      const own = nativeText(content);
       const viewport = page.getViewport({ scale: 1 });
       const chars = own.replace(/\s/g, "").length;
-      let need = ocrNeed(chars, []);
-      if (need === "none") {
-        const ops = await page.getOperatorList();
-        need = ocrNeed(chars, imagesOnPage(ops.fnArray, ops.argsArray, OPS, viewport.width * viewport.height));
-      }
+      const ops = await page.getOperatorList();
+      const images = imagesOnPage(ops.fnArray, ops.argsArray, OPS, viewport.width * viewport.height);
+      const need = ocrNeed(chars, images, drawnPaths(ops.fnArray, OPS));
       if (need === "none" || !(await ensureEngine(job))) {
         if (own) texts.push(own);
         if (need !== "none") skipped.push(n);
@@ -614,22 +711,23 @@ async function readPdfItem(item, job, label) {
         page.cleanup();
         continue;
       }
-      say(doc.numPages > 1 ? `${label}, page ${n} of ${doc.numPages}…` : `${label}…`);
-      const canvas = await drawPdfPage(page, page.getViewport({ scale: fitScale(viewport) }));
+      const scaled = page.getViewport({ scale: fitScale(viewport) });
+      const canvas = await drawPdfPage(page, scaled);
       page.cleanup();
       const started = performance.now();
       try {
-        const ocr = await readCanvas(canvas, job.photoOn);
+        const ocr = need === "scan" ? await readUpright(canvas, job.photoOn) : await readRegions(canvas, imageRegions(images, scaled.transform, canvas.width, canvas.height), job.photoOn);
         const at = { ptW: viewport.width, ptH: viewport.height, index: n, transform: [...viewport.transform] };
-        if (need === "scan") {
+        if (need === "images") imagePages++;
+        if (!own) {
           texts.push(ocr.text);
           ocrPages.push({ page: ocr, ...at });
         } else {
-          imagePages++;
-          const lines = extraLines(ocr.lines, own);
+          const lines = outsideText(ocr.lines, textBoxes(content.items, scaled.transform));
           const extra = joinLines(lines);
           texts.push([own, extra].filter(Boolean).join("\n"));
           if (lines.length) ocrPages.push({ page: { ...ocr, lines, text: extra }, ...at });
+          else if (need === "scan") nativePages++;
         }
       } finally {
         canvas.width = canvas.height = 0;
@@ -655,6 +753,8 @@ function flagsFor(r) {
     const where = r.pages > 1 ? ` on ${pageList(low)}` : "";
     flags.push(`Some words${where} may be wrong. Check that the right languages are picked, or try a sharper image.`);
   }
+  const turned = r.ocrPages.filter((p) => p.page.turned).map((p) => p.index);
+  if (turned.length) flags.push(r.pages > 1 ? `${pageList(turned)[0].toUpperCase()}${pageList(turned).slice(1)} ${turned.length > 1 ? "were" : "was"} sideways or upside down, so ${turned.length > 1 ? "they were" : "it was"} read turned.` : "This image was sideways or upside down, so it was read turned.");
   if (r.ocrPages.some((p) => p.page.unclear >= UNCLEAR_SHARE)) flags.push("Some text was too unclear to read and was left out.");
   if (r.skipped.length) flags.push(`Text in the scanned parts of ${pageList(r.skipped)} wasn't read, because the text reader wasn't downloaded.`);
   if (r.capped) flags.push("This image was over 16.7 megapixels, so it was scaled down first.");
@@ -795,8 +895,10 @@ async function run() {
   let failedFiles = 0;
   let unreadFiles = 0;
   try {
-    for (const [i, item] of items.entries()) {
+    for (const [i, item] of [...items].entries()) {
+      checkStop();
       const label = items.length > 1 ? `Reading ${item.file.name} (${i + 1} of ${items.length})` : `Reading ${item.file.name}`;
+      say(`${label}…`);
       try {
         const r = item.pdf ? await readPdfItem(item, job, label) : await readImageItem(item, job, label);
         if (r.slow && photoOn) slow = true;
@@ -819,7 +921,10 @@ async function run() {
     else if (failedFiles) showMsg("error", `${failedFiles} ${failedFiles === 1 ? "file" : "files"} couldn't be read. The reason is shown next to ${failedFiles === 1 ? "it" : "each one"}.`);
     else if (unreadFiles) showMsg("info", `${unreadFiles} ${unreadFiles === 1 ? "file wasn't" : "files weren't"} read, because the text reader wasn't downloaded.`);
   } catch (err) {
-    if (stopping || err instanceof Stopped) showMsg("info", "Stopped.");
+    if (stopping || err instanceof Stopped) {
+      if (results.length) showResults(false);
+      showMsg("info", results.length ? "Stopped. The files read before you stopped are shown." : "Stopped.");
+    }
     else if (err instanceof DownloadError) showMsg("error", DOWNLOAD_ERRORS[err.code] || DOWNLOAD_ERRORS.network);
     else if (err instanceof EngineFailed) showMsg("error", "Couldn't start the text reader. Reload the page and try again, or remove the downloaded files and download them again.");
     else showMsg("error", "Something went wrong while reading. The device may have run out of memory, so try fewer or smaller files.");

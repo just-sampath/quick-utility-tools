@@ -686,6 +686,7 @@ await section("Extract Text", async () => {
     return {
       match: async (url) => store.get(url)?.clone(),
       put: async (url, res) => void store.set(url, res),
+      delete: async (url) => store.delete(url),
       keys: async () => [...store.keys()].map((url) => ({ url })),
     };
   };
@@ -733,6 +734,10 @@ await section("Extract Text", async () => {
     check("a cancelled download saves nothing", cancelled === "cancelled" && (await eng.missingFiles([f])).length === 1);
     await eng.downloadFiles([f], () => {});
     check("a checked download is saved", (await eng.missingFiles([f])).length === 0 && (await eng.readSaved(f)).join() === "1,2,3,4");
+    await (await caches.open(eng.CACHE_NAME)).put(f.url, new Response(new Uint8Array([9, 9, 9, 9])));
+    const changed = await eng.readSaved(f).then(() => "", (e) => e.code);
+    check("a saved file that changed since it was checked isn't used and is removed", changed === "evicted" && (await eng.missingFiles([f])).length === 1);
+    await eng.downloadFiles([f], () => {});
     check("persistent storage isn't requested when the browser would ask the user", persisted === 0);
     permission = "granted";
     served.set(f.url + "?2", good);
@@ -748,6 +753,9 @@ await section("Extract Text", async () => {
     const sizes = [eng.FILES.tessLib, eng.FILES.recEn];
     check("download and saved sizes are both known", eng.transferSize(sizes) === eng.FILES.tessLib.transfer + eng.FILES.recEn.transfer && eng.storedSize(sizes) === eng.FILES.tessLib.size + eng.FILES.recEn.size);
     check("at most three languages at a time", eng.MAX_LANGUAGES === 3);
+    globalThis.caches = { has: async () => { throw new DOMException("denied", "SecurityError"); }, open: async () => { throw new DOMException("denied", "SecurityError"); } };
+    const blocked = await eng.missingFiles([f]).then(() => "", (e) => e.code);
+    check("a browser that blocks saving gives a storage message, not a memory one", blocked === "storage");
   } finally {
     globalThis.caches = realCaches;
     globalThis.fetch = realFetch;
@@ -790,17 +798,87 @@ await section("Extract Text", async () => {
   const chart = ps.imagesOnPage([10, 74, 12, 85, 75, 11], [[], [[2, 0, 0, 2, 0, 0], null], [200, 0, 0, 150, 0, 0], ["img2", 800, 600], [], []], OPS, area);
   check("a picture inside a form is measured with the form's scale", Math.abs(chart[0].cover - (4 * 200 * 150) / area) < 1e-9);
   check("a picture beside the page's own text is read", ps.ocrNeed(500, chart) === "images");
-  const scan = [{ pixels: 2550 * 3300, cover: 1 }];
+  check("a picture is placed where the page draws it", JSON.stringify(chart[0].corners) === JSON.stringify([[0, 0], [400, 0], [400, 300], [0, 300]]), JSON.stringify(chart[0].corners));
+  const letterhead = ps.imagesOnPage([10, 12, 85, 11], [[], [100, 0, 0, 33, 40, 740], ["logo", 300, 100], []], OPS, area);
+  check("a letterhead logo doesn't make every page get read", ps.ocrNeed(800, letterhead) === "none");
+  const scan = [{ pixels: 2550 * 3300, cover: 1, corners: [[0, 0], [612, 0], [612, 792], [0, 792]] }];
   check("a scan that already has a text layer isn't read again", ps.ocrNeed(1500, scan) === "none");
-  check("a scan with only a short stamp is read", ps.ocrNeed(40, scan) === "images" && ps.ocrNeed(5, []) === "scan");
-  const extra = ps.extraLines(
+  check("a scan with only a short stamp is read", ps.ocrNeed(40, scan) === "images" && ps.ocrNeed(5, scan) === "scan");
+  check("a blank page or a page with only a short heading isn't read", ps.ocrNeed(0, []) === "none" && ps.ocrNeed(9, [], 2) === "none");
+  check("a page whose text was turned into drawn shapes is read", ps.ocrNeed(0, [], 120) === "scan");
+  check("paths drawn on the page are counted", ps.drawnPaths([91, 10, 91, 11, 91], { constructPath: 91 }) === 3);
+  const view = [2, 0, 0, -2, 0, 1584];
+  const regions = ps.imageRegions(chart, view, 1224, 1584);
+  check("only the picture's part of the page is read", regions.length === 1 && JSON.stringify(regions[0]) === JSON.stringify({ x0: 0, y0: 976, x1: 808, y1: 1584 }), JSON.stringify(regions));
+  const twoPics = [
+    { pixels: 90000, cover: 0.1, corners: [[100, 100], [300, 100], [300, 300], [100, 300]] },
+    { pixels: 90000, cover: 0.1, corners: [[290, 120], [500, 120], [500, 320], [290, 320]] },
+    { pixels: 90000, cover: 0.1, corners: [[100, 500], [300, 500], [300, 700], [100, 700]] },
+  ];
+  const joined = ps.imageRegions(twoPics, view, 1224, 1584);
+  check("overlapping pictures are read together, apart ones separately", joined.length === 2 && joined[1].x0 === 192 && joined[1].x1 === 1008 && joined[0].x1 === 608, JSON.stringify(joined));
+  const native = ps.textBoxes([{ str: "Quarterly Report 2026", transform: [12, 0, 0, 12, 50, 700], width: 150 }, { str: "Thank you for all the work on the year", transform: [12, 0, 0, 12, 50, 650], width: 220 }], [1, 0, 0, -1, 0, 792]);
+  check("the page's own text is measured where it is drawn", native.length === 2 && Math.round(native[0].x0) === 50 && Math.round(native[0].x1) === 200 && Math.round(native[0].y0) === 80 && Math.round(native[0].y1) === 95, JSON.stringify(native));
+  const kept = ps.outsideText(
     [
-      { words: [{ text: "Quarterly" }, { text: "report," }, { text: "2026" }] },
-      { words: [{ text: "Sales" }, { text: "by" }, { text: "region" }] },
+      { words: [{ text: "Quarterly", quad: [52, 82, 110, 82, 110, 94, 52, 94] }, { text: "Rep0rt", quad: [114, 82, 160, 82, 160, 94, 114, 94] }, { text: "2026", quad: [164, 82, 198, 82, 198, 94, 164, 94] }] },
+      { words: [{ text: "Sale", quad: [60, 300, 100, 300, 100, 320, 60, 320] }, { text: "of", quad: [104, 300, 120, 300, 120, 320, 104, 320] }, { text: "the", quad: [124, 300, 150, 300, 150, 320, 124, 320] }, { text: "year", quad: [154, 300, 200, 300, 200, 320, 154, 320] }] },
+      { words: [{ text: "Thank", quad: [60, 400, 100, 400, 100, 420, 60, 420] }, { text: "you", quad: [104, 400, 130, 400, 130, 420, 104, 420] }, { text: "for", quad: [134, 400, 160, 400, 160, 420, 134, 420] }, { text: "all", quad: [164, 400, 180, 400, 180, 420, 164, 420] }, { text: "the", quad: [184, 400, 200, 400, 200, 420, 184, 420] }, { text: "work", quad: [204, 400, 240, 400, 240, 420, 204, 420] }] },
     ],
-    "Quarterly Report 2026\nThe chart below shows growth.",
+    native,
   );
-  check("text the page already has isn't added twice", extra.length === 1 && extra[0].words[0].text === "Sales");
+  check("a misread copy of the page's own text isn't added", !kept.some((l) => l.words[0].text === "Quarterly"));
+  check("captions in pictures are kept even when their words are common", kept.length === 2 && kept[0].words[0].text === "Sale" && kept[1].words[0].text === "Thank", JSON.stringify(kept.map((l) => l.words[0].text)));
+  const [tw, th] = [400, 300];
+  const forward = { 90: (x, y) => [th - y, x], 180: (x, y) => [tw - x, th - y], 270: (x, y) => [y, tw - x] };
+  check(
+    "words read on a turned page are put back where they are",
+    [90, 180, 270].every((deg) => {
+      const back = ps.unturn(deg, tw, th);
+      return [
+        [10, 20],
+        [390, 5],
+        [123, 288],
+      ].every(([x, y]) => JSON.stringify(back(...forward[deg](x, y))) === JSON.stringify([x, y]));
+    }),
+  );
+  const tiltedLines = (deg) => {
+    const a = (deg * Math.PI) / 180;
+    const rot = (x, y) => [100 + x * Math.cos(a) - y * Math.sin(a), 100 + x * Math.sin(a) + y * Math.cos(a)];
+    const out = [];
+    for (let line = 0; line < 4; line++) {
+      for (let word = 2; word >= 0; word--) {
+        const [x0, x1, y0, y1] = [word * 220, word * 220 + 200, line * 40, line * 40 + 28];
+        out.push({ text: `${line}.${word}`, conf: 0.9, quad: [...rot(x0, y0), ...rot(x1, y0), ...rot(x1, y1), ...rot(x0, y1)] });
+      }
+    }
+    return out;
+  };
+  const want = "0.0 0.1 0.2|1.0 1.1 1.2|2.0 2.1 2.2|3.0 3.1 3.2";
+  for (const deg of [4, 6, 8, -6]) {
+    const got = po.linesOf(tiltedLines(deg)).map((l) => l.text).join("|");
+    check(`photo mode keeps lines apart in a photo tilted ${deg}°`, got === want, got);
+  }
+  const [rw, rh] = [760, 300];
+  const tiltProb = new Float32Array(rw * rh);
+  const tilt = (6 * Math.PI) / 180;
+  for (let y = 0; y < rh; y++) {
+    for (let x = 0; x < rw; x++) {
+      const u = (x - 20) * Math.cos(tilt) + (y - 20) * Math.sin(tilt);
+      const v = -(x - 20) * Math.sin(tilt) + (y - 20) * Math.cos(tilt);
+      if (u < 0 || v < 0 || v % 40 > 16 || v >= 160 || u % 220 > 180 || u >= 660) continue;
+      tiltProb[y * rw + x] = 0.9;
+    }
+  }
+  const tiltFound = po.boxes(tiltProb, rw, rh).map((quad) => {
+    const cx = (quad[0] + quad[2] + quad[4] + quad[6]) / 4 - 20;
+    const cy = (quad[1] + quad[3] + quad[5] + quad[7]) / 4 - 20;
+    const u = cx * Math.cos(tilt) + cy * Math.sin(tilt);
+    const v = -cx * Math.sin(tilt) + cy * Math.cos(tilt);
+    return { text: `${Math.floor(v / 40)}.${Math.floor(u / 220)}`, conf: 0.9, quad };
+  });
+  const tiltText = po.linesOf(tiltFound).map((l) => l.text).join("|");
+  check("photo mode reads a 6° tilted photo line by line", tiltFound.length === 12 && tiltText === want, `${tiltFound.length} ${tiltText}`);
 
   const { buildPdf, textOps, createEncoder, toUnicodeCmap, layerMatrix, fontFile } = await importModule("tools/extract-text/searchable-pdf.js");
   const ocr = { width: 1000, height: 500, lines: [{ words: [{ text: "Hello", quad: [100, 100, 300, 100, 300, 150, 100, 150] }, { text: "తెలుగు", quad: [320, 100, 520, 100, 520, 150, 320, 150] }] }] };
@@ -877,7 +955,7 @@ await section("Extract Text", async () => {
     const text = (ref) => d.data(ref);
     check("the page keeps its boxes and turn", JSON.stringify([page["/MediaBox"], page["/CropBox"], page["/TrimBox"], page["/Rotate"]]) === JSON.stringify([[0, 0, 600, 800], [100, 30, 580, 780], [120, 60, 560, 760], 90]));
     const parts = d.json.pages[0].contents.map(text);
-    check("the page's own drawing is left where it was", parts.length === 3 && parts[0].trim() === "q" && parts[1] === "0 0 1 rg 100 100 50 50 re f" && /^\s*Q\s+\/OcrText1 Do\s*$/.test(parts[2]), JSON.stringify(parts));
+    check("the text layer is drawn first, from a clean state, and the page's own drawing is left as it was", parts.length === 2 && /^q\s+\/OcrText1 Do\s+Q\s*$/.test(parts[0]) && parts[1] === "0 0 1 rg 100 100 50 50 re f", JSON.stringify(parts));
     check("an inherited name isn't reused for the text layer", text(xo["/OcrText"]) === "0 0 m" && Boolean(xo["/OcrText1"]), JSON.stringify(xo));
     check("text layer is placed by the page's crop box and turn", JSON.stringify(form["/Matrix"]) === JSON.stringify(matrix) && JSON.stringify(matrix) === JSON.stringify([0, 1, -1, 0, 580, 30]), JSON.stringify(form["/Matrix"]));
   }

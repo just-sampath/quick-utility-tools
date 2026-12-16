@@ -112,23 +112,57 @@ export function boxes(prob, w, h) {
   return found;
 }
 
+export function skew(quads) {
+  const seen = [];
+  for (const q of quads) {
+    const w = Math.hypot(q[2] - q[0], q[3] - q[1]);
+    const h = Math.hypot(q[6] - q[0], q[7] - q[1]);
+    if (w > h) seen.push({ a: Math.atan2(q[3] - q[1], q[2] - q[0]), w });
+  }
+  if (!seen.length) return 0;
+  seen.sort((p, q) => p.a - q.a);
+  const half = seen.reduce((s, x) => s + x.w, 0) / 2;
+  let run = 0;
+  for (const x of seen) {
+    run += x.w;
+    if (run >= half) return x.a;
+  }
+  return 0;
+}
+
 export function group(found) {
+  const angle = skew(found.map((f) => f.quad));
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
   const items = found.map((f) => {
-    const ys = [f.quad[1], f.quad[3], f.quad[5], f.quad[7]];
-    const xs = [f.quad[0], f.quad[2], f.quad[4], f.quad[6]];
-    return { ...f, top: Math.min(...ys), bottom: Math.max(...ys), left: Math.min(...xs) };
+    const us = [];
+    const vs = [];
+    for (let i = 0; i < 8; i += 2) {
+      us.push(f.quad[i] * c + f.quad[i + 1] * s);
+      vs.push(-f.quad[i] * s + f.quad[i + 1] * c);
+    }
+    return { ...f, top: Math.min(...vs), bottom: Math.max(...vs), left: Math.min(...us) };
   });
-  items.sort((p, q) => (p.top + p.bottom) / 2 - (q.top + q.bottom) / 2);
+  items.sort((p, q) => p.top + p.bottom - (q.top + q.bottom));
   const rows = [];
   for (const it of items) {
-    const row = rows[rows.length - 1];
-    const overlap = row ? Math.min(row.bottom, it.bottom) - Math.max(row.top, it.top) : 0;
-    if (row && overlap > 0.5 * Math.min(row.bottom - row.top, it.bottom - it.top)) {
-      row.items.push(it);
-      row.top = Math.min(row.top, it.top);
-      row.bottom = Math.max(row.bottom, it.bottom);
+    let best = null;
+    let bestShare = 0.5;
+    for (const row of rows) {
+      const overlap = Math.min(row.bottom, it.bottom) - Math.max(row.top, it.top);
+      const share = overlap / Math.min(row.bottom - row.top, it.bottom - it.top);
+      if (share > bestShare) {
+        best = row;
+        bestShare = share;
+      }
+    }
+    if (best) {
+      best.items.push(it);
+      best.top = Math.min(best.top, it.top);
+      best.bottom = Math.max(best.bottom, it.bottom);
     } else rows.push({ top: it.top, bottom: it.bottom, items: [it] });
   }
+  rows.sort((p, q) => p.top + p.bottom - (q.top + q.bottom));
   for (const row of rows) row.items.sort((p, q) => p.left - q.left);
   return rows;
 }

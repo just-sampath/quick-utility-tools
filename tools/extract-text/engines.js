@@ -101,13 +101,17 @@ function storageApi() {
 export async function missingFiles(files) {
   const api = storageApi();
   if (!api) return files;
-  if (!(await api.has(CACHE_NAME))) return files;
-  const cache = await api.open(CACHE_NAME);
-  const out = [];
-  for (const f of files) {
-    if (!(await cache.match(f.url))) out.push(f);
+  try {
+    if (!(await api.has(CACHE_NAME))) return files;
+    const cache = await api.open(CACHE_NAME);
+    const out = [];
+    for (const f of files) {
+      if (!(await cache.match(f.url))) out.push(f);
+    }
+    return out;
+  } catch {
+    throw new DownloadError("storage");
   }
-  return out;
 }
 
 export async function savedBytes() {
@@ -220,9 +224,21 @@ export async function downloadFiles(files, onProgress, signal) {
 
 export async function readSaved(f) {
   const api = storageApi();
-  const res = api && (await api.has(CACHE_NAME)) ? await (await api.open(CACHE_NAME)).match(f.url) : null;
-  if (!res) throw new DownloadError("evicted");
-  return new Uint8Array(await res.arrayBuffer());
+  let cache = null;
+  let bytes = null;
+  try {
+    cache = api && (await api.has(CACHE_NAME)) ? await api.open(CACHE_NAME) : null;
+    const res = cache ? await cache.match(f.url) : null;
+    if (res) bytes = new Uint8Array(await res.arrayBuffer());
+  } catch {
+    throw new DownloadError("storage");
+  }
+  if (!bytes) throw new DownloadError("evicted");
+  if (bytes.length !== f.size || (await sha256Hex(bytes)) !== f.sha256) {
+    await cache.delete(f.url).catch(() => {});
+    throw new DownloadError("evicted");
+  }
+  return bytes;
 }
 
 export async function savedUrl(f) {
