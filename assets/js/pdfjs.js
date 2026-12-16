@@ -18,6 +18,10 @@ function loadPdfjs() {
   return ready;
 }
 
+export async function pdfOps() {
+  return (await loadPdfjs()).OPS;
+}
+
 export class PdfError extends Error {
   constructor(code) {
     super(code);

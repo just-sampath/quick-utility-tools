@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#e9eaec" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Free PDF and image tools that run in your browser: PDF passwords, compression, merging, splitting, page order, metadata and safety checks, plus images to PDF, resizing, conversion, cropping and photo metadata removal. Nothing is ever uploaded.">
+  <meta name="description" content="Free PDF and image tools that run in your browser: PDF passwords, compression, merging, splitting, page order, metadata and safety checks, plus images to PDF, resizing, conversion, cropping, photo metadata removal and text extraction (OCR). Nothing is ever uploaded.">
   <title>Quick Utility Tools</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%2317191e'/%3E%3Cpath d='M6 3.5h8.5l4 4v13H6z' fill='%23e9eaec'/%3E%3Cpath d='M14.5 3.5v4h4z' fill='%23b8235a'/%3E%3Cpath d='M9 12h6.5M9 15.5h4.5' stroke='%232453d6' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
   <script>
@@ -45,9 +45,9 @@
       </div>
       <div class="home-toolbar">
         <div class="filter-pills" role="group" aria-label="Filter by category">
-          <button class="filter-pill" type="button" data-filter="all" aria-pressed="true">All <span class="pill-count">15</span></button>
+          <button class="filter-pill" type="button" data-filter="all" aria-pressed="true">All <span class="pill-count">16</span></button>
           <button class="filter-pill" type="button" data-filter="pdf" aria-pressed="false"><span class="pill-dot" aria-hidden="true"></span>PDF <span class="pill-count">10</span></button>
-          <button class="filter-pill" type="button" data-filter="image" aria-pressed="false"><span class="pill-dot" aria-hidden="true"></span>Images <span class="pill-count">5</span></button>
+          <button class="filter-pill" type="button" data-filter="image" aria-pressed="false"><span class="pill-dot" aria-hidden="true"></span>Images <span class="pill-count">6</span></button>
         </div>
         <div class="home-search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
@@ -105,8 +105,8 @@
 
       <section class="tool-group" aria-labelledby="group-convert">
         <div class="group-head">
-          <h2 id="group-convert" class="group-title">Convert <span class="section-count">3</span></h2>
-          <p class="group-blurb">Turn photos into a PDF, PDF pages into photos, or switch an image to another format.</p>
+          <h2 id="group-convert" class="group-title">Convert <span class="section-count">4</span></h2>
+          <p class="group-blurb">Turn photos into a PDF, PDF pages into photos, switch an image to another format, or pull the text out of a photo or scan.</p>
         </div>
         <div class="tool-list">
           <a class="tool-link" href="./tools/images-to-pdf/index.html" data-category="pdf" data-keywords="jpg png webp heic convert photos combine pdf a4 a3 a5 letter legal landscape portrait">
@@ -134,6 +134,15 @@
             <span class="tool-link-text">
               <span class="tool-link-name">Image Converter</span>
               <span class="tool-link-desc">Convert HEIC, AVIF, PNG, WebP and JPG images to JPG, PNG or WebP in bulk.</span>
+            </span>
+          </a>
+          <a class="tool-link" href="./tools/extract-text/index.html" data-category="image" data-keywords="ocr extract text read scan photo screenshot copy words recognize telugu hindi tamil kannada malayalam marathi bengali gujarati punjabi odia urdu french german spanish searchable pdf txt">
+            <span class="tool-link-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 9h8M8 12h8M8 15h5"/></svg>
+            </span>
+            <span class="tool-link-text">
+              <span class="tool-link-name">Extract Text</span>
+              <span class="tool-link-desc">Copy the text out of photos, screenshots and scanned PDFs in 15 languages. Save it as .txt or a searchable PDF.</span>
             </span>
           </a>
         </div>

@@ -159,6 +159,17 @@ Shows what hidden data JPG, PNG and WebP images carry and removes it without re-
 - **Keep orientation** (on by default) leaves a minimal EXIF block with only the orientation tag, so rotated photos still display upright. **Remove color profile** is off by default.
 - The Image Size Reducer already drops metadata as a side effect of re-encoding. This tool is the lossless option, and it lets you inspect first.
 
+### Extract Text
+
+Copies the text out of photos, screenshots and scanned PDFs, one file or many at a time. Runs [tesseract.js](https://github.com/naptha/tesseract.js), with an optional photo mode on [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models through [ONNX Runtime Web](https://onnxruntime.ai/).
+
+- Reads 15 languages: English, Telugu, Hindi, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia, Urdu, French, German and Spanish. English is picked by default, and you can pick up to 3 at once for mixed text.
+- The text reader is downloaded only after you say yes, and only when a file needs it: a PDF that already has all its text never asks. The page shows the download size and the space it takes once saved (about 4.3 MB to download for English, about 1 to 3 MB for each extra language). Downloaded files are checked against a fixed size and hash, checked again each time they're loaded, saved in this browser's Cache Storage and reused on later visits, and the reader only ever runs from those checked copies. **Remove downloaded files** clears them, older saved versions are cleared automatically, and if the browser clears them itself the page asks again for only what is missing. Opening a PDF or HEIC file also loads the PDF or HEIC reader from jsDelivr at a pinned version, as the other tools do, without asking.
+- **Photo mode** handles photos of signs, screens and documents taken at an angle better. It works with English, Telugu and Hindi (Telugu or Hindi, not both at once) and is about 12.9 MB to download. It runs on the processor, so it can be slow on older phones. A quick device check (processor threads, memory, Data Saver and free storage) decides whether it starts on, and you can always switch it either way.
+- Accepts JPG, PNG, WebP, GIF, HEIC and AVIF images and PDFs. PDF pages that already have text are copied as they are. Only the pictures on those pages are read, so text inside a chart or a pasted screenshot isn't missed, and lines that sit on top of the page's own text aren't added twice. Small pictures like logos (under about 60,000 pixels or 3% of the page) are skipped, and blank or nearly empty pages, like one that only says "Chapter 1", are treated as text pages, not scans. Scanned pages are read at about 300 DPI, and images over about 16.7 megapixels are scaled down first. When a page or image reads with low confidence, it is also tried turned a quarter, half and three quarters, and kept turned if that reads clearly better, so sideways and upside-down scans work.
+- **Stop** ends the whole run, and the files read before it are still shown.
+- Results can be copied, saved as .txt (one file, or one combined file for a batch) or saved as a searchable PDF. The searchable PDF keeps each page as it looks and adds invisible, selectable text. For a PDF only the scanned pages get the text layer, and the rest of the file is kept as it was. Pages with low confidence, unclear lines left out by photo mode, or no text found are flagged.
+
 ## Run locally
 
 There's no build step and no npm install: plain HTML, CSS and ES modules. Third-party engines load from jsDelivr at pinned versions, only when a tool needs them.
@@ -175,7 +186,7 @@ Then open http://localhost:8000. Opening the files directly (`file://`) won't wo
 node tests/check.mjs
 ```
 
-Needs Node 18 or later and nothing else. The script checks that every script parses, that every page's Content-Security-Policy matches its inline scripts and engine use, that each page has the elements its scripts and the shared `core/` modules look up, that CDN packages are pinned, and that the shared ZIP, image-sniffing and image-metadata code behaves. It then runs the real qpdf worker files against the pinned qpdf build, which it downloads once into the system temp folder. Add `--offline` to use only that cached copy. The image codec workers need a browser canvas, so test them in a browser.
+Needs Node 18 or later and nothing else. The script checks that every script parses, that every page's Content-Security-Policy matches its inline scripts and engine use, that each page has the elements its scripts and the shared `core/` modules look up, that CDN packages are pinned, that the photo mode models match their listed hashes, and that the shared ZIP, image-sniffing and image-metadata code behaves. It then runs the real qpdf worker files against the pinned qpdf build, which it downloads once into the system temp folder. Add `--offline` to use only that cached copy. The image codec workers need a browser canvas, so test them in a browser.
 
 ## Layout
 
@@ -207,6 +218,8 @@ tools/image-target-size/       tool page, UI script and target size worker
 tools/image-converter/         tool page, UI script and convert worker
 tools/image-crop-rotate/       tool page and UI script (canvas only, no worker)
 tools/image-metadata/          tool page, UI script and metadata parser (no worker)
+tools/extract-text/            tool page, UI script, OCR loader, Tesseract, photo mode and PDF text layer workers
+tools/extract-text/models/     PaddleOCR detection and recognition models (ONNX) used by photo mode
 tests/check.mjs                dependency-free checks (node tests/check.mjs)
 tests/fixtures/                small JPG, PNG and WebP files carrying EXIF and GPS data
 ```
@@ -219,4 +232,6 @@ The code in this repository is released under the [MIT License](LICENSE).
 
 ## Third-party licenses
 
-All of these are loaded unmodified from jsDelivr: qpdf (Apache-2.0), pdf.js (Apache-2.0), jSquash codecs (Apache-2.0), image-q (MIT) and libheif-js (LGPL-3.0).
+All of these are loaded unmodified from jsDelivr: qpdf (Apache-2.0), pdf.js (Apache-2.0), jSquash codecs (Apache-2.0), image-q (MIT), libheif-js (LGPL-3.0), tesseract.js and its language data (Apache-2.0) and ONNX Runtime Web (MIT).
+
+The PaddleOCR models in `tools/extract-text/models/` (Apache-2.0, license file alongside them) are unchanged copies from the Sdcb.SimdPaddleOCR model packages. `models/SOURCES.md` lists where each file came from and its hash. The searchable PDF embeds the GlyphLessFont from Tesseract (Apache-2.0).

@@ -306,6 +306,24 @@ function inspectPdf(q, bytes, password = "") {
   };
 }
 
+function dumpPdf(q, bytes) {
+  try {
+    q.FS.mkdir("/t");
+  } catch {}
+  q.FS.writeFile("/t/dump.pdf", bytes);
+  q.callMain(["--json=2", "--json-key=pages", "--json-key=qpdf", "--json-stream-data=inline", "--decode-level=generalized", "/t/dump.pdf", "/t/dump.json"]);
+  const json = JSON.parse(new TextDecoder().decode(q.FS.readFile("/t/dump.json")));
+  const entry = (ref) => json.qpdf[1][`obj:${ref}`];
+  return {
+    json,
+    obj: (ref) => entry(ref)?.value || entry(ref)?.stream?.dict,
+    data: (ref) => {
+      const d = entry(ref)?.stream?.data;
+      return d === undefined ? undefined : Buffer.from(d, "base64").toString("latin1");
+    },
+  };
+}
+
 async function samplePdf(filter = "/DCTDecode") {
   const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
   const pdf = createPdf();
@@ -587,6 +605,362 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   const deep = await toPdf(twelveBit);
   check("Images to PDF doesn't embed a 12-bit JPEG as an 8-bit one", sof > 0 && !(deep && Buffer.from(deep).includes("/DCTDecode")));
   delete globalThis.self;
+});
+
+await section("Extract Text", async () => {
+  const engines = read("tools/extract-text/engines.js");
+  const models = [...engines.matchAll(/MODELS \+ "([^"]+)", (\d+), \d+, "([0-9a-f]{64})"/g)];
+  check("photo mode lists its seven model files", models.length === 7, String(models.length));
+  for (const [, name, size, sha] of models) {
+    const local = path.join(ROOT, "tools", "extract-text", "models", name);
+    const bytes = fs.existsSync(local) ? fs.readFileSync(local) : null;
+    check(`model ${name} matches its listed size and hash`, Boolean(bytes) && bytes.length === Number(size) && createHash("sha256").update(bytes).digest("hex") === sha);
+  }
+  check("model sources are recorded", fs.existsSync(path.join(ROOT, "tools", "extract-text", "models", "SOURCES.md")) && models.every(([, name]) => read("tools/extract-text/models/SOURCES.md").includes(name)));
+  const html = read("tools/extract-text/index.html");
+  const app = read("tools/extract-text/app.js");
+  check("Extract Text loads no OCR engine with the page", !/<(?:script|link)[^>]+jsdelivr/.test(html) && !/^\s*import[^;]*from\s*"https?:/m.test(app));
+  const ocrDir = "tools/extract-text";
+  const notEngines = fs.readdirSync(path.join(ROOT, ocrDir)).filter((f) => f.endsWith(".js") && f !== "engines.js");
+  check("only engines.js names the OCR download addresses", notEngines.every((f) => !/https?:\/\//.test(read(path.join(ocrDir, f)))), notEngines.filter((f) => /https?:\/\//.test(read(path.join(ocrDir, f)))).join());
+  check("the page runs OCR code only from checked, saved copies", !/FILES\.\w+\.url|tesseractCore\(\)\.url/.test(app) && /savedUrl\(FILES\.tessLib\)/.test(app) && /savedUrl\(FILES\.ortLib\)/.test(app));
+  check("photo mode refuses code that wasn't checked", /startsWith\("blob:"\)/.test(read(path.join(ocrDir, "photo-worker.js"))));
+  check("no service worker is left in Extract Text", !fs.existsSync(path.join(ROOT, ocrDir, "sw.js")) && !/serviceWorker/.test(app));
+  check("Extract Text asks before downloading only when a page or image needs reading", /need === "none" \|\| !\(await ensureEngine\(job\)\)/.test(app) && (app.match(/askConsent\(/g) || []).length === 2);
+
+  const ocrWorker = (hash) => {
+    const loaded = [];
+    const ctx = { URLSearchParams, location: { hash, origin: "https://example.test" }, addEventListener() {}, importScripts: (...urls) => loaded.push(...urls) };
+    ctx.self = ctx;
+    vm.createContext(ctx);
+    let error = "";
+    try {
+      vm.runInContext(read(path.join(ocrDir, "ocr-worker.js")), ctx);
+    } catch (err) {
+      error = String(err.message || err);
+    }
+    return { loaded, error };
+  };
+  const cdnWorker = ocrWorker("#core=https%3A%2F%2Fcdn.jsdelivr.net%2Fx.js&worker=https%3A%2F%2Fcdn.jsdelivr.net%2Fy.js");
+  check("OCR worker refuses files that weren't checked", cdnWorker.loaded.length === 0 && /not checked/.test(cdnWorker.error), cdnWorker.error);
+  const blobWorker = ocrWorker("#core=blob%3Ahttps%3A%2F%2Fexample.test%2Fa&worker=blob%3Ahttps%3A%2F%2Fexample.test%2Fb");
+  check("OCR worker runs the checked core, then the checked worker", blobWorker.loaded.join() === "blob:https://example.test/a,blob:https://example.test/b", blobWorker.error);
+
+  const { createJobRunner } = await importModule("assets/js/common.js");
+  const RealWorker = globalThis.Worker;
+  const made = [];
+  globalThis.Worker = class {
+    constructor() {
+      this.terminated = false;
+      made.push(this);
+    }
+    postMessage() {}
+    terminate() {
+      this.terminated = true;
+    }
+  };
+  try {
+    const idle = createJobRunner("./photo-worker.js", "module");
+    idle.run({ type: "init" }).catch(() => {});
+    made[0].onmessage({ data: { id: 1, ok: true } });
+    idle.cancel();
+    check("cancel() alone leaves an idle worker running", made[0].terminated === false);
+    idle.close();
+    check("close() shuts down an idle worker", made[0].terminated === true);
+    const busyRunner = createJobRunner("./photo-worker.js", "module");
+    const pending = busyRunner.run({ type: "run" }).then(() => "resolved", () => "rejected");
+    busyRunner.close();
+    check("close() shuts down a busy worker and ends its job", made[1].terminated === true && (await pending) === "rejected");
+  } finally {
+    globalThis.Worker = RealWorker;
+  }
+  check("Extract Text closes photo mode with close()", /photo\?\.runner\.close\(\)/.test(app) && !/runner\.cancel\(\)/.test(app));
+
+  const realCaches = globalThis.caches;
+  const realFetch = globalThis.fetch;
+  const navDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const stores = new Map();
+  const cacheFor = (name) => {
+    if (!stores.has(name)) stores.set(name, new Map());
+    const store = stores.get(name);
+    return {
+      match: async (url) => store.get(url)?.clone(),
+      put: async (url, res) => void store.set(url, res),
+      delete: async (url) => store.delete(url),
+      keys: async () => [...store.keys()].map((url) => ({ url })),
+    };
+  };
+  let persisted = 0;
+  let permission = "prompt";
+  globalThis.caches = { open: async (n) => cacheFor(n), has: async (n) => stores.has(n), delete: async (n) => stores.delete(n), keys: async () => [...stores.keys()] };
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { storage: { persist: async () => void persisted++ }, permissions: { query: async () => ({ state: permission }) } },
+  });
+  const served = new Map();
+  globalThis.fetch = async (url, opts) => {
+    const body = served.get(url);
+    if (!body) throw new TypeError("offline");
+    let sent = false;
+    return {
+      ok: true,
+      body: {
+        getReader: () => ({
+          read: async () => {
+            if (opts?.signal?.aborted) throw new DOMException("aborted", "AbortError");
+            if (sent) return { done: true };
+            sent = true;
+            return { done: false, value: body };
+          },
+        }),
+      },
+    };
+  };
+  try {
+    const eng = await importModule("tools/extract-text/engines.js");
+    const good = new Uint8Array([1, 2, 3, 4]);
+    const sha = createHash("sha256").update(good).digest("hex");
+    const f = { url: "https://cdn.jsdelivr.net/npm/x@1.0.0/a.js", size: 4, transfer: 2, sha256: sha };
+    served.set(f.url, new Uint8Array([1, 2, 3, 5]));
+    const mismatch = await eng.downloadFiles([f], () => {}).then(() => "", (e) => e.code);
+    check("a download with the wrong hash is refused and not saved", mismatch === "mismatch" && (await eng.missingFiles([f])).length === 1);
+    served.set(f.url, new Uint8Array([1, 2, 3, 4, 5]));
+    const tooBig = await eng.downloadFiles([f], () => {}).then(() => "", (e) => e.code);
+    check("a download of the wrong size is refused", tooBig === "mismatch" && (await eng.missingFiles([f])).length === 1);
+    served.set(f.url, good);
+    const stop = new AbortController();
+    stop.abort();
+    const cancelled = await eng.downloadFiles([f], () => {}, stop.signal).then(() => "", (e) => e.code);
+    check("a cancelled download saves nothing", cancelled === "cancelled" && (await eng.missingFiles([f])).length === 1);
+    await eng.downloadFiles([f], () => {});
+    check("a checked download is saved", (await eng.missingFiles([f])).length === 0 && (await eng.readSaved(f)).join() === "1,2,3,4");
+    await (await caches.open(eng.CACHE_NAME)).put(f.url, new Response(new Uint8Array([9, 9, 9, 9])));
+    const changed = await eng.readSaved(f).then(() => "", (e) => e.code);
+    check("a saved file that changed since it was checked isn't used and is removed", changed === "evicted" && (await eng.missingFiles([f])).length === 1);
+    await eng.downloadFiles([f], () => {});
+    check("persistent storage isn't requested when the browser would ask the user", persisted === 0);
+    permission = "granted";
+    served.set(f.url + "?2", good);
+    await eng.downloadFiles([{ ...f, url: f.url + "?2" }], () => {});
+    check("persistent storage is requested when the browser allows it without asking", persisted === 1);
+    const known = eng.FILES.tessWorker;
+    await (await caches.open(eng.CACHE_NAME)).put(known.url, new Response(good));
+    check("saved size counts the full size of known files", (await eng.savedBytes()) === known.size);
+    stores.set("qut-ocr-v0", new Map());
+    stores.set("other-tool", new Map());
+    const removed = await eng.removeOldCaches();
+    check("old saved versions are removed, others are kept", removed.join() === "qut-ocr-v0" && stores.has("other-tool") && stores.has(eng.CACHE_NAME));
+    const sizes = [eng.FILES.tessLib, eng.FILES.recEn];
+    check("download and saved sizes are both known", eng.transferSize(sizes) === eng.FILES.tessLib.transfer + eng.FILES.recEn.transfer && eng.storedSize(sizes) === eng.FILES.tessLib.size + eng.FILES.recEn.size);
+    check("at most three languages at a time", eng.MAX_LANGUAGES === 3);
+    globalThis.caches = { has: async () => { throw new DOMException("denied", "SecurityError"); }, open: async () => { throw new DOMException("denied", "SecurityError"); } };
+    const blocked = await eng.missingFiles([f]).then(() => "", (e) => e.code);
+    check("a browser that blocks saving gives a storage message, not a memory one", blocked === "storage");
+  } finally {
+    globalThis.caches = realCaches;
+    globalThis.fetch = realFetch;
+    if (navDesc) Object.defineProperty(globalThis, "navigator", navDesc);
+    else delete globalThis.navigator;
+  }
+
+  const po = await importModule("tools/extract-text/photo-ocr.js");
+  const chars = ["a", "b"];
+  const probs = new Float32Array([0.1, 0.9, 0, 0.1, 0.9, 0, 0.9, 0.05, 0.05, 0.2, 0.8, 0, 0.3, 0, 0.7]);
+  const ctc = po.decodeCtc(probs, 5, 3, chars);
+  check("photo mode reads repeated letters only after a gap", ctc.text === "aab" && Math.abs(ctc.conf - (0.9 + 0.8 + 0.7) / 3) < 1e-6, JSON.stringify(ctc));
+  const sum = po.summarize([
+    { text: "clear line", conf: 0.95, quad: [0, 0, 100, 0, 100, 20, 0, 20] },
+    { text: "smudge", conf: 0.3, quad: [0, 40, 60, 40, 60, 60, 0, 60] },
+  ]);
+  check("photo mode leaves out unclear lines", sum.kept.length === 1 && sum.kept[0].text === "clear line");
+  check("photo mode confidence counts the unclear lines too", Math.abs(sum.conf - (100 * (10 * 0.95 + 6 * 0.3)) / 16) < 1e-6 && Math.abs(sum.unclear - 6 / 16) < 1e-6, JSON.stringify(sum));
+  const lines = po.linesOf([
+    { text: "right", conf: 1, quad: [200, 0, 300, 0, 300, 20, 200, 20] },
+    { text: "below", conf: 1, quad: [0, 50, 100, 50, 100, 70, 0, 70] },
+    { text: "left", conf: 1, quad: [0, 2, 100, 2, 100, 22, 0, 22] },
+  ]);
+  check("photo mode puts words in reading order", lines.map((l) => l.text).join("|") === "left right|below", JSON.stringify(lines.map((l) => l.text)));
+  const w = 64;
+  const h = 32;
+  const prob = new Float32Array(w * h);
+  for (let y = 10; y < 20; y++) for (let x = 8; x < 50; x++) prob[y * w + x] = 0.9;
+  const found = po.boxes(prob, w, h);
+  const xs = found[0]?.filter((_, i) => i % 2 === 0) || [];
+  const ys = found[0]?.filter((_, i) => i % 2 === 1) || [];
+  check("photo mode finds one text box and grows it to cover the letters", found.length === 1 && Math.min(...xs) < 8 && Math.max(...xs) > 50 && Math.min(...ys) < 10 && Math.max(...ys) > 20, JSON.stringify(found));
+
+  const ps = await importModule("tools/extract-text/page-scan.js");
+  const OPS = { save: 10, restore: 11, transform: 12, paintFormXObjectBegin: 74, paintFormXObjectEnd: 75, paintImageMaskXObject: 83, paintImageXObject: 85, paintInlineImageXObject: 86 };
+  const area = 612 * 792;
+  const logo = ps.imagesOnPage([10, 12, 85, 11], [[], [100, 0, 0, 40, 50, 700], ["img1", 400, 160], []], OPS, area);
+  check("a small logo is measured on the page", logo.length === 1 && logo[0].pixels === 64000 && Math.abs(logo[0].cover - 4000 / area) < 1e-9);
+  check("a page with its own text and a small logo isn't read again", ps.ocrNeed(500, logo) === "none");
+  const chart = ps.imagesOnPage([10, 74, 12, 85, 75, 11], [[], [[2, 0, 0, 2, 0, 0], null], [200, 0, 0, 150, 0, 0], ["img2", 800, 600], [], []], OPS, area);
+  check("a picture inside a form is measured with the form's scale", Math.abs(chart[0].cover - (4 * 200 * 150) / area) < 1e-9);
+  check("a picture beside the page's own text is read", ps.ocrNeed(500, chart) === "images");
+  check("a picture is placed where the page draws it", JSON.stringify(chart[0].corners) === JSON.stringify([[0, 0], [400, 0], [400, 300], [0, 300]]), JSON.stringify(chart[0].corners));
+  const letterhead = ps.imagesOnPage([10, 12, 85, 11], [[], [100, 0, 0, 33, 40, 740], ["logo", 300, 100], []], OPS, area);
+  check("a letterhead logo doesn't make every page get read", ps.ocrNeed(800, letterhead) === "none");
+  const scan = [{ pixels: 2550 * 3300, cover: 1, corners: [[0, 0], [612, 0], [612, 792], [0, 792]] }];
+  check("a scan that already has a text layer isn't read again", ps.ocrNeed(1500, scan) === "none");
+  check("a scan with only a short stamp is read", ps.ocrNeed(40, scan) === "images" && ps.ocrNeed(5, scan) === "scan");
+  check("a blank page or a page with only a short heading isn't read", ps.ocrNeed(0, []) === "none" && ps.ocrNeed(9, [], 2) === "none");
+  check("a page whose text was turned into drawn shapes is read", ps.ocrNeed(0, [], 120) === "scan");
+  check("paths drawn on the page are counted", ps.drawnPaths([91, 10, 91, 11, 91], { constructPath: 91 }) === 3);
+  const view = [2, 0, 0, -2, 0, 1584];
+  const regions = ps.imageRegions(chart, view, 1224, 1584);
+  check("only the picture's part of the page is read", regions.length === 1 && JSON.stringify(regions[0]) === JSON.stringify({ x0: 0, y0: 976, x1: 808, y1: 1584 }), JSON.stringify(regions));
+  const twoPics = [
+    { pixels: 90000, cover: 0.1, corners: [[100, 100], [300, 100], [300, 300], [100, 300]] },
+    { pixels: 90000, cover: 0.1, corners: [[290, 120], [500, 120], [500, 320], [290, 320]] },
+    { pixels: 90000, cover: 0.1, corners: [[100, 500], [300, 500], [300, 700], [100, 700]] },
+  ];
+  const joined = ps.imageRegions(twoPics, view, 1224, 1584);
+  check("overlapping pictures are read together, apart ones separately", joined.length === 2 && joined[1].x0 === 192 && joined[1].x1 === 1008 && joined[0].x1 === 608, JSON.stringify(joined));
+  const native = ps.textBoxes([{ str: "Quarterly Report 2026", transform: [12, 0, 0, 12, 50, 700], width: 150 }, { str: "Thank you for all the work on the year", transform: [12, 0, 0, 12, 50, 650], width: 220 }], [1, 0, 0, -1, 0, 792]);
+  check("the page's own text is measured where it is drawn", native.length === 2 && Math.round(native[0].x0) === 50 && Math.round(native[0].x1) === 200 && Math.round(native[0].y0) === 80 && Math.round(native[0].y1) === 95, JSON.stringify(native));
+  const kept = ps.outsideText(
+    [
+      { words: [{ text: "Quarterly", quad: [52, 82, 110, 82, 110, 94, 52, 94] }, { text: "Rep0rt", quad: [114, 82, 160, 82, 160, 94, 114, 94] }, { text: "2026", quad: [164, 82, 198, 82, 198, 94, 164, 94] }] },
+      { words: [{ text: "Sale", quad: [60, 300, 100, 300, 100, 320, 60, 320] }, { text: "of", quad: [104, 300, 120, 300, 120, 320, 104, 320] }, { text: "the", quad: [124, 300, 150, 300, 150, 320, 124, 320] }, { text: "year", quad: [154, 300, 200, 300, 200, 320, 154, 320] }] },
+      { words: [{ text: "Thank", quad: [60, 400, 100, 400, 100, 420, 60, 420] }, { text: "you", quad: [104, 400, 130, 400, 130, 420, 104, 420] }, { text: "for", quad: [134, 400, 160, 400, 160, 420, 134, 420] }, { text: "all", quad: [164, 400, 180, 400, 180, 420, 164, 420] }, { text: "the", quad: [184, 400, 200, 400, 200, 420, 184, 420] }, { text: "work", quad: [204, 400, 240, 400, 240, 420, 204, 420] }] },
+    ],
+    native,
+  );
+  check("a misread copy of the page's own text isn't added", !kept.some((l) => l.words[0].text === "Quarterly"));
+  check("captions in pictures are kept even when their words are common", kept.length === 2 && kept[0].words[0].text === "Sale" && kept[1].words[0].text === "Thank", JSON.stringify(kept.map((l) => l.words[0].text)));
+  const [tw, th] = [400, 300];
+  const forward = { 90: (x, y) => [th - y, x], 180: (x, y) => [tw - x, th - y], 270: (x, y) => [y, tw - x] };
+  check(
+    "words read on a turned page are put back where they are",
+    [90, 180, 270].every((deg) => {
+      const back = ps.unturn(deg, tw, th);
+      return [
+        [10, 20],
+        [390, 5],
+        [123, 288],
+      ].every(([x, y]) => JSON.stringify(back(...forward[deg](x, y))) === JSON.stringify([x, y]));
+    }),
+  );
+  const tiltedLines = (deg) => {
+    const a = (deg * Math.PI) / 180;
+    const rot = (x, y) => [100 + x * Math.cos(a) - y * Math.sin(a), 100 + x * Math.sin(a) + y * Math.cos(a)];
+    const out = [];
+    for (let line = 0; line < 4; line++) {
+      for (let word = 2; word >= 0; word--) {
+        const [x0, x1, y0, y1] = [word * 220, word * 220 + 200, line * 40, line * 40 + 28];
+        out.push({ text: `${line}.${word}`, conf: 0.9, quad: [...rot(x0, y0), ...rot(x1, y0), ...rot(x1, y1), ...rot(x0, y1)] });
+      }
+    }
+    return out;
+  };
+  const want = "0.0 0.1 0.2|1.0 1.1 1.2|2.0 2.1 2.2|3.0 3.1 3.2";
+  for (const deg of [4, 6, 8, -6]) {
+    const got = po.linesOf(tiltedLines(deg)).map((l) => l.text).join("|");
+    check(`photo mode keeps lines apart in a photo tilted ${deg}°`, got === want, got);
+  }
+  const [rw, rh] = [760, 300];
+  const tiltProb = new Float32Array(rw * rh);
+  const tilt = (6 * Math.PI) / 180;
+  for (let y = 0; y < rh; y++) {
+    for (let x = 0; x < rw; x++) {
+      const u = (x - 20) * Math.cos(tilt) + (y - 20) * Math.sin(tilt);
+      const v = -(x - 20) * Math.sin(tilt) + (y - 20) * Math.cos(tilt);
+      if (u < 0 || v < 0 || v % 40 > 16 || v >= 160 || u % 220 > 180 || u >= 660) continue;
+      tiltProb[y * rw + x] = 0.9;
+    }
+  }
+  const tiltFound = po.boxes(tiltProb, rw, rh).map((quad) => {
+    const cx = (quad[0] + quad[2] + quad[4] + quad[6]) / 4 - 20;
+    const cy = (quad[1] + quad[3] + quad[5] + quad[7]) / 4 - 20;
+    const u = cx * Math.cos(tilt) + cy * Math.sin(tilt);
+    const v = -cx * Math.sin(tilt) + cy * Math.cos(tilt);
+    return { text: `${Math.floor(v / 40)}.${Math.floor(u / 220)}`, conf: 0.9, quad };
+  });
+  const tiltText = po.linesOf(tiltFound).map((l) => l.text).join("|");
+  check("photo mode reads a 6° tilted photo line by line", tiltFound.length === 12 && tiltText === want, `${tiltFound.length} ${tiltText}`);
+
+  const { buildPdf, textOps, createEncoder, toUnicodeCmap, layerMatrix, fontFile } = await importModule("tools/extract-text/searchable-pdf.js");
+  const ocr = { width: 1000, height: 500, lines: [{ words: [{ text: "Hello", quad: [100, 100, 300, 100, 300, 150, 100, 150] }, { text: "తెలుగు", quad: [320, 100, 520, 100, 520, 150, 320, 150] }] }] };
+  const ops = textOps(ocr, 500, 250);
+  check("searchable text is invisible", ops.startsWith("BT\n3 Tr\n"));
+  check("searchable text keeps the words and the space between them", ops.includes("<00480065006C006C006F0020>") && ops.includes("<0C240C460C320C410C170C41>"));
+  check("searchable text sits where the word was", ops.includes(" 50 175 Tm "), ops);
+  const enc = createEncoder();
+  const emoji = enc.hex("a\u{1F600}b\u{1F600}");
+  check("an emoji is one character in the text layer", emoji === "0061D8000062D800", emoji);
+  const cmap = toUnicodeCmap(enc);
+  check("the text layer maps an emoji back to itself", cmap.includes("<D800> <D83DDE00>") && !cmap.includes("<D800> <D8FF>"));
+  const rotations = [
+    { name: "upright", t: [1, 0, 0, -1, -20, 780], h: 750, user: [120, 130], shown: [100, 650] },
+    { name: "turned 90", t: [0, 1, 1, 0, -30, -20], h: 560, user: [120, 130], shown: [100, 100] },
+    { name: "turned 180", t: [-1, 0, 0, 1, 580, -30], h: 750, user: [120, 130], shown: [460, 100] },
+    { name: "turned 270", t: [0, -1, -1, 0, 780, 580], h: 560, user: [120, 130], shown: [650, 460] },
+  ];
+  for (const r of rotations) {
+    const m = layerMatrix(r.t, r.h);
+    const [u, y] = [r.shown[0], r.h - r.shown[1]];
+    const x = m[0] * u + m[2] * y + m[4];
+    const yy = m[1] * u + m[3] * y + m[5];
+    check(`text layer lines up on a page ${r.name}`, Math.abs(x - r.user[0]) < 1e-6 && Math.abs(yy - r.user[1]) < 1e-6, `${m} -> ${x},${yy}`);
+  }
+  const textPdf = new Uint8Array(await (await buildPdf([{ width: 500, height: 250, ocr }])).arrayBuffer());
+  const engine = await cachedEngine();
+  const overlay = loadWorker("tools/extract-text/overlay-worker.js", engine);
+  overlay.ctx.btoa = btoa;
+  const q = await overlay.qpdf();
+  q.FS.writeFile("/ocr.pdf", textPdf);
+  check("searchable PDF output passes qpdf --check", q.callMain(["--check", "/ocr.pdf"]) === 0);
+  const font = { file: fontFile(), toUnicode: toUnicodeCmap(enc) };
+  const scanPdf = await samplePdf();
+  const before = inspectPdf(q, scanPdf)?.pages || [];
+  const merged = await overlay.run({ original: buf(scanPdf), layers: [{ page: 1, ops, width: 612, height: 792, matrix: [1, 0, 0, 1, 0, 0] }], font });
+  check("text layer merges onto a scanned PDF", merged.ok, JSON.stringify(merged));
+  if (merged.ok) {
+    const out = new Uint8Array(merged.pdf);
+    q.FS.writeFile("/merged.pdf", out);
+    check("merged PDF passes qpdf --check", q.callMain(["--check", "/merged.pdf"]) === 0);
+    const pages = inspectPdf(q, out)?.pages || [];
+    const layers = (p) => Object.keys(p?.["/Resources"]?.["/XObject"] || {}).filter((k) => k.startsWith("/OcrText")).length;
+    check("text layer goes only on the page that was read", pages.length === 3 && layers(pages[0]) === 1 && layers(pages[1]) === 0 && layers(pages[2]) === 0, JSON.stringify(pages.map((p) => p["/Resources"])));
+    const imageOf = (pdf) => {
+      const d = dumpPdf(q, pdf);
+      const page = d.obj(d.json.pages[0].object);
+      return JSON.stringify(d.obj(page["/Resources"]["/XObject"]["/Im0"]));
+    };
+    check("the page keeps its own pictures", imageOf(out) === imageOf(scanPdf));
+  }
+  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const boxed = createPdf();
+  const [cat, kids, info, content, pageId] = [boxed.reserve(), boxed.reserve(), boxed.reserve(), boxed.reserve(), boxed.reserve()];
+  const oldLayer = boxed.reserve();
+  boxed.object(content, "", new TextEncoder().encode("0 0 1 rg 100 100 50 50 re f"));
+  boxed.object(oldLayer, "/Type /XObject /Subtype /Form /BBox [0 0 1 1]", new TextEncoder().encode("0 0 m"));
+  boxed.object(pageId, `<< /Type /Page /Parent ${kids} 0 R /MediaBox [0 0 600 800] /CropBox [100 30 580 780] /TrimBox [120 60 560 760] /Rotate 90 /Contents ${content} 0 R >>`);
+  boxed.object(kids, `<< /Type /Pages /Count 1 /Kids [${pageId} 0 R] /Resources << /XObject << /OcrText ${oldLayer} 0 R >> >> >>`);
+  boxed.object(cat, `<< /Type /Catalog /Pages ${kids} 0 R >>`);
+  boxed.object(info, "<< >>");
+  const boxedPdf = new Uint8Array(await boxed.finish(cat, info).arrayBuffer());
+  const matrix = layerMatrix([0, 1, 1, 0, -30, -100], 480);
+  const onBoxes = await overlay.run({ original: buf(boxedPdf), layers: [{ page: 1, ops, width: 750, height: 480, matrix }], font });
+  check("text layer merges onto a turned page with crop and trim boxes", onBoxes.ok, JSON.stringify(onBoxes));
+  if (onBoxes.ok) {
+    const out = new Uint8Array(onBoxes.pdf);
+    q.FS.writeFile("/boxed.pdf", out);
+    check("merged turned page passes qpdf --check", q.callMain(["--check", "/boxed.pdf"]) === 0);
+    const d = dumpPdf(q, out);
+    const page = d.obj(d.json.pages[0].object);
+    const xo = page["/Resources"]["/XObject"];
+    const form = d.obj(xo["/OcrText1"]) || {};
+    const text = (ref) => d.data(ref);
+    check("the page keeps its boxes and turn", JSON.stringify([page["/MediaBox"], page["/CropBox"], page["/TrimBox"], page["/Rotate"]]) === JSON.stringify([[0, 0, 600, 800], [100, 30, 580, 780], [120, 60, 560, 760], 90]));
+    const parts = d.json.pages[0].contents.map(text);
+    check("the text layer is drawn first, from a clean state, and the page's own drawing is left as it was", parts.length === 2 && /^q\s+\/OcrText1 Do\s+Q\s*$/.test(parts[0]) && parts[1] === "0 0 1 rg 100 100 50 50 re f", JSON.stringify(parts));
+    check("an inherited name isn't reused for the text layer", text(xo["/OcrText"]) === "0 0 m" && Boolean(xo["/OcrText1"]), JSON.stringify(xo));
+    check("text layer is placed by the page's crop box and turn", JSON.stringify(form["/Matrix"]) === JSON.stringify(matrix) && JSON.stringify(matrix) === JSON.stringify([0, 1, -1, 0, 580, 30]), JSON.stringify(form["/Matrix"]));
+  }
+  const broken = await overlay.run({ original: buf(new TextEncoder().encode("%PDF-1.4\nnot really a pdf")), layers: [{ page: 1, ops, width: 10, height: 10, matrix: [1, 0, 0, 1, 0, 0] }], font });
+  check("a damaged PDF gives a clear answer instead of a broken file", broken.ok === false && broken.error === "damaged", JSON.stringify(broken));
 });
 
 await section("ZIP from files on disk", async () => {
