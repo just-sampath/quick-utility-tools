@@ -8,6 +8,8 @@ const ORT = CDN + "onnxruntime-web@1.31.1/dist/";
 const MODELS = new URL("./models/", import.meta.url).href;
 
 export const CACHE_NAME = "qut-ocr-v1";
+export const MAX_LANGUAGES = 3;
+const CACHE_PREFIX = "qut-ocr-";
 
 function file(url, size, transfer, sha256) {
   return { url, size, transfer, sha256 };
@@ -99,6 +101,7 @@ function storageApi() {
 export async function missingFiles(files) {
   const api = storageApi();
   if (!api) return files;
+  if (!(await api.has(CACHE_NAME))) return files;
   const cache = await api.open(CACHE_NAME);
   const out = [];
   for (const f of files) {
@@ -119,6 +122,22 @@ export async function savedBytes() {
 
 export async function removeSaved() {
   await storageApi()?.delete(CACHE_NAME);
+}
+
+export async function removeOldCaches() {
+  const api = storageApi();
+  if (!api) return [];
+  const old = (await api.keys()).filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME);
+  for (const name of old) await api.delete(name);
+  return old;
+}
+
+async function keepSaved() {
+  try {
+    if (!navigator.storage?.persist) return;
+    if ((await navigator.permissions?.query({ name: "persistent-storage" }))?.state !== "granted") return;
+    await navigator.storage.persist();
+  } catch {}
 }
 
 export class DownloadError extends Error {
@@ -196,18 +215,26 @@ export async function downloadFiles(files, onProgress, signal) {
       throw new DownloadError("storage");
     }
   }
-  navigator.storage?.persist?.().catch(() => {});
+  await keepSaved();
 }
 
 export async function readSaved(f) {
   const api = storageApi();
-  const res = api ? await (await api.open(CACHE_NAME)).match(f.url) : null;
+  const res = api && (await api.has(CACHE_NAME)) ? await (await api.open(CACHE_NAME)).match(f.url) : null;
   if (!res) throw new DownloadError("evicted");
   return new Uint8Array(await res.arrayBuffer());
 }
 
+export async function savedUrl(f) {
+  return URL.createObjectURL(new Blob([await readSaved(f)], { type: contentType(f.url) }));
+}
+
 export function transferSize(files) {
   return files.reduce((n, f) => n + f.transfer, 0);
+}
+
+export function storedSize(files) {
+  return files.reduce((n, f) => n + f.size, 0);
 }
 
 export async function checkDevice() {

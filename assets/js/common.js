@@ -212,5 +212,13 @@ export function createJobRunner(url, type = "classic") {
       }
       jobs.clear();
     },
+    close() {
+      if (worker) {
+        worker.terminate();
+        worker = null;
+      }
+      for (const job of jobs.values()) job.reject(new Error("worker closed"));
+      jobs.clear();
+    },
   };
 }

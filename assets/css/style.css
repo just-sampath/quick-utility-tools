@@ -2410,7 +2410,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   background: var(--input-bg);
   color: var(--text);
   font: inherit;
-  font-size: 0.95em;
+  font-size: 1rem;
   line-height: 1.5;
   resize: vertical;
 }

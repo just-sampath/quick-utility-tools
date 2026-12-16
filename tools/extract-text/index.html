@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-0ZxDdlRWLE0snWOzNyQGBvzFX1j3aKuKK8buDOlluUk=' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src data: blob:; worker-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-0ZxDdlRWLE0snWOzNyQGBvzFX1j3aKuKK8buDOlluUk=' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src data: blob:; worker-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#e9eaec" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
@@ -18,10 +18,12 @@
   <link rel="modulepreload" href="../../assets/js/common.js">
   <link rel="modulepreload" href="../../assets/js/codecs.js">
   <link rel="modulepreload" href="../../assets/js/pdfjs.js">
+  <link rel="modulepreload" href="../../core/pdf/files.js">
   <link rel="modulepreload" href="../../core/image/messages.js">
   <link rel="modulepreload" href="./engines.js">
   <link rel="modulepreload" href="./searchable-pdf.js">
   <link rel="modulepreload" href="../images-to-pdf/pdf-writer.js">
+  <link rel="modulepreload" href="./page-scan.js">
   <link rel="stylesheet" href="../../assets/css/style.css">
 </head>
 <body data-category="image">
@@ -82,7 +84,7 @@
 
       <div class="options" id="options" hidden>
         <fieldset class="field">
-          <legend class="field-label">Languages in your files</legend>
+          <legend class="field-label">Languages in your files (up to 3)</legend>
           <div class="lang-grid" id="langGrid"></div>
           <p class="hint" id="langHint"></p>
         </fieldset>
@@ -99,8 +101,8 @@
 
         <details class="info-disclosure">
           <summary>Details &amp; limits</summary>
-          <p>The first time you use a language, its reading files are downloaded and saved in this browser, so later visits work without downloading them again. Nothing is downloaded until you say yes, and your files are never uploaded.</p>
-          <p>PDF pages that already have text are copied as they are. Scanned pages are read at about 300 DPI. Images over about 16.7 megapixels are scaled down first.</p>
+          <p>The first time you use a language, its reading files are downloaded and saved in this browser, so later visits work without downloading them again. The text reader is only downloaded after you say yes, and your files are never uploaded. Opening a PDF or a HEIC photo loads the PDF or HEIC reader from jsDelivr without asking, the same way the other tools on this site do.</p>
+          <p>PDF pages that already have text are copied as they are, and pictures on those pages are read for text too. Scanned pages are read at about 300 DPI. Images over about 16.7 megapixels are scaled down first.</p>
           <p>Photo mode uses a different reader that copes better with photos of signs, screens and documents taken at an angle. It works with English, Telugu and Hindi, and can be slow on older phones.</p>
           <p>The searchable PDF keeps each page as it looks and adds invisible text, so you can search and select it. Images are saved in it as high quality JPGs.</p>
         </details>
@@ -111,15 +113,15 @@
         </div>
       </div>
 
-      <div class="consent" id="consent" role="region" aria-labelledby="consentTitle" hidden>
+      <div class="consent" id="consent" role="region" aria-labelledby="consentTitle" aria-describedby="consentText" hidden>
         <h2 id="consentTitle">Download the text reader?</h2>
         <p id="consentText"></p>
         <div class="consent-progress" id="consentProgress" hidden>
-          <progress id="dlBar" max="1" value="0"></progress>
+          <progress id="dlBar" max="1" value="0" aria-label="Download progress"></progress>
           <span class="hint" id="dlText"></span>
         </div>
         <div class="actions">
-          <button class="btn btn-primary" id="consentYes" type="button">Download and continue</button>
+          <button class="btn btn-primary" id="consentYes" type="button" aria-describedby="consentText">Download and continue</button>
           <button class="btn btn-secondary" id="consentNo" type="button">Not now</button>
           <button class="btn btn-secondary" id="consentCancel" type="button" hidden>Cancel download</button>
         </div>
@@ -162,7 +164,7 @@
       <h3 class="ocr-name"></h3>
       <p class="hint ocr-meta"></p>
       <p class="flag ocr-flag" hidden></p>
-      <textarea class="ocr-text" rows="8" readonly spellcheck="false"></textarea>
+      <textarea class="ocr-text" rows="8" dir="auto" readonly spellcheck="false"></textarea>
       <div class="actions">
         <button class="btn btn-primary" type="button" data-copy>Copy text</button>
         <a class="btn btn-secondary" data-txt download>Download .txt</a>
