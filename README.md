@@ -159,6 +159,16 @@ Shows what hidden data JPG, PNG and WebP images carry and removes it without re-
 - **Keep orientation** (on by default) leaves a minimal EXIF block with only the orientation tag, so rotated photos still display upright. **Remove color profile** is off by default.
 - The Image Size Reducer already drops metadata as a side effect of re-encoding. This tool is the lossless option, and it lets you inspect first.
 
+### Extract Text
+
+Copies the text out of photos, screenshots and scanned PDFs, one file or many at a time. Runs [tesseract.js](https://github.com/naptha/tesseract.js), with an optional photo mode on [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) models through [ONNX Runtime Web](https://onnxruntime.ai/).
+
+- Reads 15 languages: English, Telugu, Hindi, Tamil, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, Odia, Urdu, French, German and Spanish. English is picked by default, and you can pick several at once for mixed text.
+- Nothing is downloaded until you say yes. The page shows the size first (about 4.3 MB for English, about 1 to 3 MB for each extra language). Downloaded files are checked against a fixed hash, saved in this browser's Cache Storage and reused on later visits. **Remove downloaded files** clears them, and if the browser clears them itself the page asks again for only what is missing.
+- **Photo mode** handles photos of signs, screens and documents taken at an angle better. It works with English, Telugu and Hindi (Telugu or Hindi, not both at once) and is about 12.9 MB to download. It runs on the processor, so it can be slow on older phones. A quick device check (processor threads, memory, Data Saver and free storage) decides whether it starts on, and you can always switch it either way.
+- Accepts JPG, PNG, WebP, HEIC and AVIF images and PDFs. PDF pages that already have text are copied as they are. Scanned pages are read at about 300 DPI, and images over about 16.7 megapixels are scaled down first.
+- Results can be copied, saved as .txt (one file, or one combined file for a batch) or saved as a searchable PDF. The searchable PDF keeps each page as it looks and adds invisible, selectable text. For a PDF only the scanned pages get the text layer, and the rest of the file is kept as it was. Pages with low confidence or no text found are flagged.
+
 ## Run locally
 
 There's no build step and no npm install: plain HTML, CSS and ES modules. Third-party engines load from jsDelivr at pinned versions, only when a tool needs them.
@@ -175,7 +185,7 @@ Then open http://localhost:8000. Opening the files directly (`file://`) won't wo
 node tests/check.mjs
 ```
 
-Needs Node 18 or later and nothing else. The script checks that every script parses, that every page's Content-Security-Policy matches its inline scripts and engine use, that each page has the elements its scripts and the shared `core/` modules look up, that CDN packages are pinned, and that the shared ZIP, image-sniffing and image-metadata code behaves. It then runs the real qpdf worker files against the pinned qpdf build, which it downloads once into the system temp folder. Add `--offline` to use only that cached copy. The image codec workers need a browser canvas, so test them in a browser.
+Needs Node 18 or later and nothing else. The script checks that every script parses, that every page's Content-Security-Policy matches its inline scripts and engine use, that each page has the elements its scripts and the shared `core/` modules look up, that CDN packages are pinned, that the photo mode models match their listed hashes, and that the shared ZIP, image-sniffing and image-metadata code behaves. It then runs the real qpdf worker files against the pinned qpdf build, which it downloads once into the system temp folder. Add `--offline` to use only that cached copy. The image codec workers need a browser canvas, so test them in a browser.
 
 ## Layout
 
@@ -207,6 +217,8 @@ tools/image-target-size/       tool page, UI script and target size worker
 tools/image-converter/         tool page, UI script and convert worker
 tools/image-crop-rotate/       tool page and UI script (canvas only, no worker)
 tools/image-metadata/          tool page, UI script and metadata parser (no worker)
+tools/extract-text/            tool page, UI script, OCR loader, Tesseract, photo mode and PDF overlay workers, service worker for saved files
+tools/extract-text/models/     PaddleOCR detection and recognition models (ONNX) used by photo mode
 tests/check.mjs                dependency-free checks (node tests/check.mjs)
 tests/fixtures/                small JPG, PNG and WebP files carrying EXIF and GPS data
 ```
@@ -219,4 +231,6 @@ The code in this repository is released under the [MIT License](LICENSE).
 
 ## Third-party licenses
 
-All of these are loaded unmodified from jsDelivr: qpdf (Apache-2.0), pdf.js (Apache-2.0), jSquash codecs (Apache-2.0), image-q (MIT) and libheif-js (LGPL-3.0).
+All of these are loaded unmodified from jsDelivr: qpdf (Apache-2.0), pdf.js (Apache-2.0), jSquash codecs (Apache-2.0), image-q (MIT), libheif-js (LGPL-3.0), tesseract.js and its language data (Apache-2.0) and ONNX Runtime Web (MIT).
+
+The PaddleOCR models in `tools/extract-text/models/` are unmodified copies from PaddleOCR (Apache-2.0, license file alongside them). The searchable PDF embeds the GlyphLessFont from Tesseract (Apache-2.0).

@@ -589,6 +589,45 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   delete globalThis.self;
 });
 
+await section("Extract Text", async () => {
+  const engines = read("tools/extract-text/engines.js");
+  const tess = (/tesseract\.js@(\d+\.\d+\.\d+)\/dist\//.exec(engines) || [])[1];
+  check("OCR worker runs the same tesseract.js build as the page", Boolean(tess) && read("tools/extract-text/ocr-worker.js").includes(`tesseract.js@${tess}/dist/worker.min.js`));
+  const models = [...engines.matchAll(/MODELS \+ "([^"]+)", (\d+), \d+, "([0-9a-f]{64})"/g)];
+  check("photo mode lists its seven model files", models.length === 7, String(models.length));
+  for (const [, name, size, sha] of models) {
+    const local = path.join(ROOT, "tools", "extract-text", "models", name);
+    const bytes = fs.existsSync(local) ? fs.readFileSync(local) : null;
+    check(`model ${name} matches its listed size and hash`, Boolean(bytes) && bytes.length === Number(size) && createHash("sha256").update(bytes).digest("hex") === sha);
+  }
+  const html = read("tools/extract-text/index.html");
+  check("Extract Text loads no OCR engine with the page", !/<(?:script|link)[^>]+jsdelivr/.test(html) && !/^\s*import[^;]*from\s*"https?:/m.test(read("tools/extract-text/app.js")));
+
+  const { buildPdf, textOps } = await importModule("tools/extract-text/searchable-pdf.js");
+  const ocr = { width: 1000, height: 500, lines: [{ words: [{ text: "Hello", quad: [100, 100, 300, 100, 300, 150, 100, 150] }, { text: "\u0c24\u0c46\u0c32\u0c41\u0c17\u0c41", quad: [320, 100, 520, 100, 520, 150, 320, 150] }] }] };
+  const ops = textOps(ocr, 500, 250);
+  check("searchable text is invisible", ops.startsWith("BT\n3 Tr\n"));
+  check("searchable text keeps the words and the space between them", ops.includes("<00480065006C006C006F0020>") && ops.includes("<0C240C460C320C410C170C41>"));
+  check("searchable text sits where the word was", ops.includes(" 50 175 Tm "), ops);
+  const textPdf = new Uint8Array(await (await buildPdf([{ width: 500, height: 250, ocr }])).arrayBuffer());
+  const engine = await cachedEngine();
+  const overlay = loadWorker("tools/extract-text/overlay-worker.js", engine);
+  const q = await overlay.qpdf();
+  q.FS.writeFile("/ocr.pdf", textPdf);
+  check("searchable PDF output passes qpdf --check", q.callMain(["--check", "/ocr.pdf"]) === 0);
+  const scan = await samplePdf();
+  const merged = await overlay.run({ original: buf(scan), overlay: buf(textPdf), pages: [1] });
+  check("text layer merges onto a scanned PDF", merged.ok, JSON.stringify(merged));
+  if (merged.ok) {
+    const out = new Uint8Array(merged.pdf);
+    q.FS.writeFile("/merged.pdf", out);
+    check("merged PDF passes qpdf --check", q.callMain(["--check", "/merged.pdf"]) === 0);
+    const pages = inspectPdf(q, out)?.pages || [];
+    const layers = (p) => Object.keys(p?.["/Resources"]?.["/XObject"] || {}).filter((k) => k.startsWith("/Fx")).length;
+    check("text layer goes only on the page that was read", pages.length === 3 && layers(pages[0]) > 0 && layers(pages[1]) === 0, JSON.stringify(pages.map((p) => p["/Resources"])));
+  }
+});
+
 await section("ZIP from files on disk", async () => {
   const { crc32, crc32Async, buildZip } = await importModule("assets/js/zip.js");
   const big = new Uint8Array(20 * 1024 * 1024 + 123);
