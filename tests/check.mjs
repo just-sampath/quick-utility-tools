@@ -199,6 +199,77 @@ await section("Image metadata", async () => {
   }
 });
 
+await section("Image redaction", async () => {
+  const {
+    normalizeRect,
+    clampRegion,
+    scaleRegionOutward,
+    resizeRegion,
+    applyRedaction,
+  } = await importModule("tools/image-redact/redact.js");
+
+  const norm = normalizeRect(90.4, 80.7, 10.2, 20.1, 100, 100);
+  check("normalizeRect handles reverse drags and rounds outward", norm.x === 10 && norm.y === 20 && norm.w === 81 && norm.h === 61, JSON.stringify(norm));
+
+  const clamped = clampRegion({ x: 95, y: -5, w: 20, h: 15 }, 100, 100, 8);
+  check("clampRegion keeps boxes inside image bounds", clamped.x === 80 && clamped.y === 0 && clamped.w === 20 && clamped.h === 15, JSON.stringify(clamped));
+
+  const scaled = scaleRegionOutward({ x: 10, y: 10, w: 15, h: 15 }, 0.5, 50, 50);
+  check("scaleRegionOutward never shrinks away a redacted edge", scaled.x === 5 && scaled.y === 5 && scaled.x + scaled.w === 13 && scaled.y + scaled.h === 13, JSON.stringify(scaled));
+
+  const resized = resizeRegion("nw", { x: 20, y: 20, w: 30, h: 30 }, { x: 100, y: 100 }, 100, 100, 8);
+  check("resizeRegion enforces minimum region size", resized.w === 8 && resized.h === 8 && resized.x === 42 && resized.y === 42, JSON.stringify(resized));
+
+  const solid = new Uint8ClampedArray([10, 20, 30, 128, 40, 50, 60, 0]);
+  applyRedaction(solid, 2, 1, { mode: "solid", color: "black" }, 200);
+  check("solid black overwrites every pixel and sets opaque alpha", [...solid].join(",") === "0,0,0,255,0,0,0,255");
+  applyRedaction(solid, 2, 1, { mode: "solid", color: "white" }, 200);
+  check("solid white overwrites every pixel to white", [...solid].join(",") === "255,255,255,255,255,255,255,255");
+
+  const w = 16;
+  const h = 16;
+  const checker = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4;
+      const v = (x + y) % 2 === 0 ? 255 : 0;
+      checker[p] = checker[p + 1] = checker[p + 2] = v;
+      checker[p + 3] = 255;
+    }
+  }
+  const pix = new Uint8ClampedArray(checker);
+  applyRedaction(pix, w, h, { mode: "pixelate", strength: 55 }, 200);
+  check("pixelate averages alternating pixels into uniform blocks", pix[0] === pix[4] && pix[0] > 100 && pix[0] < 160, String(pix[0]));
+
+  const alphaTile = new Uint8ClampedArray([200, 0, 0, 255, 0, 0, 0, 0, 200, 0, 0, 255, 0, 0, 0, 0]);
+  applyRedaction(alphaTile, 2, 2, { mode: "pixelate", strength: 55 }, 200);
+  check("pixelate preserves color without black fringing on transparent pixels", alphaTile[0] === 200 && alphaTile[1] === 0 && alphaTile[3] === 128, [...alphaTile.subarray(0, 4)].join(","));
+
+  const step = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4;
+      const v = x < w / 2 ? 0 : 255;
+      step[p] = step[p + 1] = step[p + 2] = v;
+      step[p + 3] = 255;
+    }
+  }
+  applyRedaction(step, w, h, { mode: "blur", strength: 55 }, 200);
+  const leftMid = step[(8 * w + 7) * 4];
+  const rightMid = step[(8 * w + 8) * 4];
+  check("blur smooths a hard step edge symmetrically", leftMid > 20 && rightMid < 235 && Math.abs(leftMid + rightMid - 255) <= 2, `${leftMid},${rightMid}`);
+
+  const flat = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < flat.length; i += 4) {
+    flat[i] = 123;
+    flat[i + 1] = 45;
+    flat[i + 2] = 67;
+    flat[i + 3] = 255;
+  }
+  applyRedaction(flat, w, h, { mode: "blur", strength: 80 }, 200);
+  check("blur leaves a constant color unchanged", flat[0] === 123 && flat[1] === 45 && flat[2] === 67 && flat[3] === 255, [...flat.subarray(0, 4)].join(","));
+});
+
 async function cachedEngine() {
   const base = (/QPDF_BASE = "([^"]+)"/.exec(read("assets/js/qpdf.js")) || [])[1];
   const version = (/qpdf-wasm@([^/]+)\//.exec(base) || [])[1];

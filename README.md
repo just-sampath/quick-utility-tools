@@ -148,6 +148,16 @@ Shows what hidden data JPG, PNG and WebP images carry and removes it without re-
 - **Keep orientation** (on by default) leaves a minimal EXIF block with only the orientation tag, so rotated photos still display upright. **Remove color profile** is off by default.
 - The Image Size Reducer already drops metadata as a side effect of re-encoding. This tool is the lossless option, and it lets you inspect first.
 
+### Image Blur, Pixelate and Redact
+
+Hides faces, addresses, license plates or other sensitive parts of an image with pixelation, blur or solid blackout boxes, entirely on a canvas. No codec or engine is downloaded.
+
+- Opens JPG, PNG and WebP, plus AVIF, GIF and BMP where the browser can decode them. HEIC opens only in browsers that decode it natively (Safari).
+- Drag anywhere on the image to draw a redaction box, then tap a box to select, move, resize or remove it. Each box can use its own effect (**Pixelate**, **Blur** or **Solid**), strength or fill color (black or white).
+- **Show original** reveals what is underneath your boxes while keeping their outlines visible so you can align them precisely. **Undo** steps back through recent edits (`Ctrl+Z` / `Cmd+Z`), and `Delete` removes the selected box.
+- Pixelation and blur run directly on the canvas pixels in JavaScript with alpha-premultiplied averaging and a three-pass box blur, so output is identical across browsers without relying on `CanvasRenderingContext2D.filter`. Solid blackout overwrites every pixel and is safest for text and numbers.
+- Save as JPG, PNG, WebP or the original format, with quality and JPG background color options. EXIF orientation is applied on load, saving strips photo metadata, and output over 16 megapixels is scaled down and flagged.
+
 ## Run locally
 
 There's no build step and no npm install: plain HTML, CSS and ES modules. Third-party engines load from jsDelivr at pinned versions, only when a tool needs them.
@@ -195,6 +205,7 @@ tools/image-target-size/       tool page, UI script and target size worker
 tools/image-converter/         tool page, UI script and convert worker
 tools/image-crop-rotate/       tool page and UI script (canvas only, no worker)
 tools/image-metadata/          tool page, UI script and metadata parser (no worker)
+tools/image-redact/            tool page, UI script and pixel redaction helpers (canvas only, no worker)
 tests/check.mjs                dependency-free checks (node tests/check.mjs)
 tests/fixtures/                small JPG, PNG and WebP files carrying EXIF and GPS data
 ```
