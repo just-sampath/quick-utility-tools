@@ -53,6 +53,16 @@ Saves PDF pages as JPG or PNG images.
 - Password-protected PDFs ask for the password first.
 - Pages are drawn with pdf.js (`pdfjs-dist`, legacy build for older browsers), loaded from jsDelivr when you choose a PDF: about 160 KB for the library and 400 KB for its worker, compressed.
 
+### PDF Image Extractor
+
+Saves the pictures stored in a PDF at their original quality. Pages are not redrawn. To get a picture of a whole page, including text and drawings, use PDF to Images.
+
+- A JPEG is copied byte for byte, including its color profile and metadata, even when Flate compression is wrapped around it. A picture stored as ordinary pixels (gray or RGB, including a palette) is saved as a PNG, without being resized. A transparent mask on that kind of picture is kept. A JPEG that also has transparent edges is still saved as the original JPEG, and the card says the edges aren't in the file.
+- The same picture used on several pages is one file, and the card lists those pages. A picture named in the file but never drawn is left out.
+- Fax, JBIG2, JPEG 2000 and pictures drawn inside the page content are counted and skipped. Color profiles are kept inside a JPG and are not copied into the PNG.
+- Password-protected PDFs ask for the password first. The saved pictures are not protected.
+- Uses the same qpdf engine as the other PDF tools, fetched from jsDelivr the first time you open a file.
+
 ### PDF Merge, Split and Extract
 
 Combines PDFs, splits one into several files, or extracts pages into a new PDF. Pages are copied as they are, so text stays selectable and images stay original.
@@ -197,6 +207,7 @@ assets/css/style.css           shared styles and theme tokens
 assets/js/common.js            theme toggle, worker job runner, file and status helpers
 assets/js/qpdf.js              shared qpdf-wasm loader for PDF workers
 assets/js/pdf-images.js        PDF image finder and resizer shared by the PDF Size Reducer and PDF to Exact Size workers
+assets/js/pdf-extract-images.js PDF picture finder for the PDF Image Extractor: original JPEGs and lossless PNGs
 assets/js/codecs.js            on-demand image codecs (MozJPEG, WebP, oxipng, image-q, libheif), format sniffing and decode helpers
 assets/js/pdfjs.js             pdf.js loader for pages that draw PDF pages
 assets/js/target-size.js       target size field with KB/MB switch and quick picks
@@ -208,6 +219,7 @@ tools/pdf-password-adder/      tool page, UI script and encrypt worker
 tools/pdf-size-reducer/        tool page, UI script and compress worker
 tools/pdf-target-size/         tool page, UI script and target size worker
 tools/pdf-to-images/           tool page and UI script (pdf.js on the page, no worker of its own)
+tools/pdf-image-extractor/     tool page, UI script and image extract worker
 tools/pdf-merge-split/         tool page, UI script and merge/split worker
 tools/pdf-page-organizer/      tool page, UI script and organize worker
 tools/pdf-metadata-editor/     tool page, UI script and metadata worker
