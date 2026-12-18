@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
+import zlib from "node:zlib";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -259,6 +260,10 @@ function loadWorker(rel, engine) {
     setTimeout,
     clearTimeout,
     location: { href: pathToFileURL(file).href },
+    Blob: globalThis.Blob,
+    CompressionStream: globalThis.CompressionStream,
+    DecompressionStream: globalThis.DecompressionStream,
+    Response: globalThis.Response,
     fetch: async (url) => new Response(fs.readFileSync(local(String(url))), { headers: { "content-type": "application/wasm" } }),
     importScripts: (...urls) => {
       for (const url of urls) {
@@ -397,6 +402,7 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   const safety = loadWorker("tools/pdf-safety-check/safety-worker.js", engine);
   const reducer = loadWorker("tools/pdf-size-reducer/compress-worker.js", engine);
   const fitter = loadWorker("tools/pdf-target-size/target-worker.js", engine);
+  const extractor = loadWorker("tools/pdf-image-extractor/extract-worker.js", engine);
   const q = await remover.qpdf();
 
   q.FS.writeFile("/check.pdf", plain);
@@ -524,6 +530,169 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   check("exact size flags a target it can't reach and returns the smallest copy", r.ok && r.met === false && r.bytes.byteLength < textOnly.length && pageOf(r.bytes) === 40, JSON.stringify({ ...r, bytes: r.bytes?.byteLength }));
   r = await fitter.run({ bytes: buf(damaged), password: "", target: 1000 });
   check("exact size treats a damaged file as damaged", !r.ok && !r.needsPassword && !r.wrongPassword && !r.fatal, JSON.stringify(r));
+
+  const { crc32: pngCrc } = await importModule("assets/js/zip.js");
+  const { createPdf, flate } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const sameBytes = (a, b) => Buffer.from(a).equals(Buffer.from(b));
+  const jpeg = fixture("exif.jpg");
+  function pngPixels(png) {
+    const bytes = Buffer.from(png);
+    if (bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") return null;
+    let at = 8;
+    let width = 0;
+    let height = 0;
+    let color = 0;
+    const idat = [];
+    while (at + 12 <= bytes.length) {
+      const len = bytes.readUInt32BE(at);
+      const type = bytes.subarray(at + 4, at + 8);
+      const data = bytes.subarray(at + 8, at + 8 + len);
+      if (data.length !== len || at + 12 + len > bytes.length) return null;
+      if (bytes.readUInt32BE(at + 8 + len) !== pngCrc(Buffer.concat([type, data]))) return null;
+      const name = type.toString("latin1");
+      if (name === "IHDR") {
+        width = data.readUInt32BE(0);
+        height = data.readUInt32BE(4);
+        color = data[9];
+      } else if (name === "IDAT") idat.push(data);
+      else if (name === "IEND") break;
+      at += 12 + len;
+    }
+    const channels = color === 0 ? 1 : color === 2 ? 3 : color === 6 ? 4 : 0;
+    if (!channels) return null;
+    const raw = zlib.inflateSync(Buffer.concat(idat));
+    const stride = width * channels;
+    const pixels = Buffer.alloc(stride * height);
+    let src = 0;
+    for (let y = 0; y < height; y++) {
+      if (raw[src++] !== 0) return null;
+      raw.copy(pixels, y * stride, src, src + stride);
+      src += stride;
+    }
+    if (src !== raw.length) return null;
+    return { width, height, channels, pixels };
+  }
+  function isPng(img, width, height, channels, pixels) {
+    const decoded = img && pngPixels(img.bytes);
+    return Boolean(img && img.ext === "png" && decoded && decoded.width === width && decoded.height === height && decoded.channels === channels && decoded.pixels.equals(Buffer.from(pixels)));
+  }
+  async function documentPdf(draw) {
+    const pdf = createPdf();
+    const catalogId = pdf.reserve();
+    const pagesId = pdf.reserve();
+    const infoId = pdf.reserve();
+    const pageIds = [];
+    const doc = {
+      stream(dict, bytes) {
+        const id = pdf.reserve();
+        pdf.object(id, dict, bytes);
+        return id;
+      },
+      page(content, resources) {
+        const contentId = pdf.reserve();
+        const pageId = pdf.reserve();
+        pdf.object(contentId, "", new TextEncoder().encode(content));
+        pdf.object(pageId, `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 200 200] /Resources ${resources} /Contents ${contentId} 0 R >>`);
+        pageIds.push(pageId);
+      },
+    };
+    await draw(doc);
+    pdf.object(pagesId, `<< /Type /Pages /Count ${pageIds.length} /Kids [${pageIds.map((id) => id + " 0 R").join(" ")}] >>`);
+    pdf.object(catalogId, `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
+    pdf.object(infoId, "<< /Producer (Quick Utility Tools) >>");
+    return new Uint8Array(await pdf.finish(catalogId, infoId).arrayBuffer());
+  }
+  const predict = (samples, width, height, channels) => {
+    const stride = width * channels;
+    const out = new Uint8Array(height * (stride + 1));
+    for (let y = 0; y < height; y++) {
+      const row = samples.subarray(y * stride, (y + 1) * stride);
+      const dest = y * (stride + 1);
+      out[dest] = y === 0 ? 1 : 0;
+      if (y === 0) {
+        for (let x = 0; x < stride; x++) out[dest + 1 + x] = (row[x] - (x >= channels ? row[x - channels] : 0)) & 255;
+      } else out.set(row, dest + 1);
+    }
+    return out;
+  };
+  for (const filter of ["/DCTDecode", "[/DCTDecode]"]) {
+    r = await extractor.run({ bytes: buf(await samplePdf(filter)), password: "" });
+    check(`extractor returns the JPEG stored as Filter ${filter} unchanged`, r.ok && r.pages === 3 && r.images.length === 1 && r.images[0].ext === "jpg" && r.images[0].width === 40 && r.images[0].height === 30 && r.images[0].pages.join() === "1" && sameBytes(r.images[0].bytes, jpeg) && r.skipped.other === 0, JSON.stringify({ ...r, images: r.images?.map((img) => img.bytes.byteLength) }));
+  }
+  const wrapped = await documentPdf(async (doc) => {
+    const imageId = doc.stream("/Type /XObject /Subtype /Image /Width 40 /Height 30 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/FlateDecode /DCTDecode]", await flate(jpeg));
+    doc.page("/Im0 Do", `<< /XObject << /Im0 ${imageId} 0 R >> >>`);
+  });
+  r = await extractor.run({ bytes: buf(wrapped), password: "" });
+  check("extractor unwraps Flate around a JPEG and keeps the JPEG bytes", r.ok && r.images.length === 1 && sameBytes(r.images[0].bytes, jpeg), JSON.stringify({ ok: r.ok, n: r.images?.length, skipped: r.skipped, size: r.images?.[0]?.bytes.byteLength }));
+  const placed = await documentPdf(async (doc) => {
+    const imageId = doc.stream("/Type /XObject /Subtype /Image /Width 40 /Height 30 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", jpeg);
+    const unusedId = doc.stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", ascii("unused"));
+    const formId = doc.stream(`/Type /XObject /Subtype /Form /BBox [0 0 40 30] /Resources << /XObject << /Im0 ${imageId} 0 R >> >>`, new TextEncoder().encode("/Im0 Do"));
+    doc.page("/Im0 Do", `<< /XObject << /Im0 ${imageId} 0 R /Im1 ${unusedId} 0 R >> >>`);
+    doc.page("/Fm0 Do", `<< /XObject << /Fm0 ${formId} 0 R >> >>`);
+  });
+  r = await extractor.run({ bytes: buf(placed), password: "" });
+  check("extractor keeps one copy of an image drawn on a page and inside a form, and leaves an unused image out", r.ok && r.images.length === 1 && r.images[0].pages.join() === "1,2" && sameBytes(r.images[0].bytes, jpeg) && r.skipped.other === 0, JSON.stringify({ n: r.images?.length, pages: r.images?.[0]?.pages, skipped: r.skipped }));
+  const veiled = await documentPdf(async (doc) => {
+    const maskId = doc.stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", await flate(Uint8Array.from([255, 255, 255, 255])));
+    const imageId = doc.stream(`/Type /XObject /Subtype /Image /Width 40 /Height 30 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /SMask ${maskId} 0 R`, jpeg);
+    doc.page("/Im0 Do", `<< /XObject << /Im0 ${imageId} 0 R >> >>`);
+  });
+  r = await extractor.run({ bytes: buf(veiled), password: "" });
+  check("extractor keeps a JPEG that has a soft mask and says the edges are not included", r.ok && r.images.length === 1 && r.images[0].note === "transparent" && sameBytes(r.images[0].bytes, jpeg));
+  const rgb = Uint8Array.from([200, 10, 10, 10, 200, 10, 10, 10, 200, 0, 0, 0]);
+  const rawPredicted = Uint8Array.from([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]);
+  const maskedRgb = Uint8Array.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0]);
+  const mask = Uint8Array.from([255, 128, 0, 64]);
+  const maskedRgba = Uint8Array.from([255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 0, 255, 255, 0, 64]);
+  const indexed = Uint8Array.from([255, 0, 0, 0, 0, 255, 0, 0, 255, 255, 0, 0]);
+  const samples = await documentPdf(async (doc) => {
+    const plainId = doc.stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode", await flate(rgb));
+    const predictedId = doc.stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 3 /Columns 2 >>", await flate(predict(rawPredicted, 2, 2, 3)));
+    const maskId = doc.stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", await flate(mask));
+    const maskedId = doc.stream(`/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask ${maskId} 0 R`, await flate(maskedRgb));
+    const indexedId = doc.stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace [/Indexed /DeviceRGB 1 <FF00000000FF>] /BitsPerComponent 8 /Filter /FlateDecode", await flate(Uint8Array.from([0, 1, 1, 0])));
+    const profileId = doc.stream("/N 3 /Alternate /DeviceRGB", new Uint8Array(128));
+    const iccId = doc.stream(`/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace [/ICCBased ${profileId} 0 R] /BitsPerComponent 8 /Filter /FlateDecode`, await flate(Uint8Array.from([1, 2, 3])));
+    doc.page("/Im0 Do", `<< /XObject << /Im0 ${plainId} 0 R >> >>`);
+    doc.page("/Im0 Do", `<< /XObject << /Im0 ${predictedId} 0 R >> >>`);
+    doc.page("/Im0 Do", `<< /XObject << /Im0 ${maskedId} 0 R >> >>`);
+    doc.page("/Im0 Do", `<< /XObject << /Im0 ${indexedId} 0 R >> >>`);
+    doc.page("/Im0 Do", `<< /XObject << /Im0 ${iccId} 0 R >> >>`);
+  });
+  r = await extractor.run({ bytes: buf(samples), password: "" });
+  const pics = r.ok ? r.images : [];
+  check("extractor rebuilds Flate RGB pixels as a PNG", pics.length === 5 && isPng(pics[0], 2, 2, 3, rgb) && pics[0].pages.join() === "1", JSON.stringify({ n: pics.length, skipped: r.skipped, first: pics[0] && { ext: pics[0].ext, w: pics[0].width, h: pics[0].height } }));
+  check("extractor undoes a PNG predictor", isPng(pics[1], 2, 2, 3, rawPredicted));
+  check("extractor puts a soft mask into the PNG alpha", isPng(pics[2], 2, 2, 4, maskedRgba) && pics[2].pages.join() === "3");
+  check("extractor expands an indexed image to its palette", isPng(pics[3], 2, 2, 3, indexed));
+  check("extractor treats an ICC gray-or-RGB image as that many channels", isPng(pics[4], 1, 1, 3, [1, 2, 3]));
+  const skippedPdf = await documentPdf(async (doc) => {
+    const jpxId = doc.stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /JPXDecode", ascii("jpx"));
+    const faxId = doc.stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode", ascii("fax"));
+    const jbigId = doc.stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode", ascii("jbig"));
+    const cmykId = doc.stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /FlateDecode", await flate(Uint8Array.from([1, 2, 3, 4])));
+    const decodeId = doc.stream("/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Decode [1 0] /Filter /FlateDecode", await flate(Uint8Array.from([0])));
+    doc.page(`/Im0 Do\nBI /W 1 /H 1 /CS /G /BPC 8 ID\n \nEI\n/Im1 Do\n/Im2 Do\n/Im3 Do\n/Im4 Do`, `<< /XObject << /Im0 ${jpxId} 0 R /Im1 ${faxId} 0 R /Im2 ${jbigId} 0 R /Im3 ${cmykId} 0 R /Im4 ${decodeId} 0 R >> >>`);
+  });
+  r = await extractor.run({ bytes: buf(skippedPdf), password: "" });
+  check("extractor counts fax, JPEG 2000, JBIG2, inline and other pictures it can't save", r.ok && r.images.length === 0 && r.skipped.jpx === 1 && r.skipped.ccitt === 1 && r.skipped.jbig2 === 1 && r.skipped.inline === 1 && r.skipped.other === 2, JSON.stringify({ n: r.images?.length, skipped: r.skipped }));
+  const blank = await documentPdf(async (doc) => {
+    doc.page("0 0 1 rg 10 10 20 20 re f", "<< >>");
+  });
+  r = await extractor.run({ bytes: buf(blank), password: "" });
+  check("extractor reports a PDF with no stored pictures", r.ok && r.pages === 1 && r.images.length === 0 && Object.values(r.skipped).every((n) => n === 0), JSON.stringify(r));
+  r = await extractor.run({ bytes: buf(user), password: "" });
+  check("extractor asks for a password", r.needsPassword === true);
+  r = await extractor.run({ bytes: buf(user), password: "wrong" });
+  check("extractor reports a wrong password", r.wrongPassword === true);
+  r = await extractor.run({ bytes: buf(user), password });
+  check("extractor reads a password-protected PDF", r.ok && r.images.length === 1 && sameBytes(r.images[0].bytes, jpeg), JSON.stringify({ ok: r.ok, n: r.images?.length, needsPassword: r.needsPassword, wrongPassword: r.wrongPassword }));
+  r = await extractor.run({ bytes: buf(owner), password: "" });
+  check("extractor opens an owner-only PDF without a password", r.ok && r.images.length === 1 && sameBytes(r.images[0].bytes, jpeg));
+  r = await extractor.run({ bytes: buf(damaged), password: "" });
+  check("extractor treats a damaged file as damaged", !r.ok && !r.needsPassword && !r.wrongPassword && !r.fatal, JSON.stringify(r));
 
   r = await remover.run({ file: new Blob([owner]), password: "" });
   check("workers accept a File instead of bytes", r.ok && inspectPdf(q, new Uint8Array(r.bytes))?.encrypted === false);
