@@ -1,24 +1,36 @@
 import { decodeImage, sniffImage, capSize, encodeJpeg, encodePng, JobError, MAX_PIXELS } from "../../assets/js/codecs.js";
 import { flate } from "../images-to-pdf/pdf-writer.js";
-import { detectCorners, estimateOutputSize, warpRgba, enhanceScan, rotatedDims, pack1Bit } from "./scan-engine.js";
+import { detectCorners, estimateOutputSize, fullCorners, warpRgba, enhanceScan, rotatedDims, pack1Bit } from "./scan-engine.js";
 
+const PREVIEW_CACHE = 3;
+const THUMB_SIDE = 240;
 const previews = new Map();
 
-async function canvasEncode(rgba, width, height, type, quality) {
+function cachePreview(pageId, preview) {
+  previews.delete(pageId);
+  previews.set(pageId, preview);
+  if (previews.size > PREVIEW_CACHE) previews.delete(previews.keys().next().value);
+}
+
+async function canvasBlob(rgba, width, height, type, quality) {
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext("2d", { alpha: false });
   ctx.putImageData(new ImageData(rgba, width, height), 0, 0);
   const blob = await canvas.convertToBlob({ type, quality });
   canvas.width = canvas.height = 0;
-  return new Uint8Array(await blob.arrayBuffer());
+  return blob;
+}
+
+async function canvasEncode(rgba, width, height, type, quality) {
+  return new Uint8Array(await (await canvasBlob(rgba, width, height, type, quality)).arrayBuffer());
 }
 
 async function encodeScanJpeg(rgba, width, height, quality, gray) {
   try {
     const buf = await encodeJpeg(new ImageData(rgba, width, height), quality, gray);
-    return new Uint8Array(buf);
+    return { bytes: new Uint8Array(buf), gray };
   } catch {
-    return canvasEncode(rgba, width, height, "image/jpeg", quality / 100);
+    return { bytes: await canvasEncode(rgba, width, height, "image/jpeg", quality / 100), gray: false };
   }
 }
 
@@ -31,147 +43,129 @@ async function encodeScanPng(rgba, width, height) {
   }
 }
 
-async function readBitmapRgba(bitmap, width, height) {
+function readBitmapRgba(bitmap, width, height) {
   const canvas = new OffscreenCanvas(width, height);
   const ctx = canvas.getContext("2d", { alpha: false });
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, width, height);
   ctx.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
   const data = ctx.getImageData(0, 0, width, height).data;
   canvas.width = canvas.height = 0;
   return data;
 }
 
-async function handlePrepareImage({ id, pageId, file, previewMax = 1100 }) {
+async function openImage(id, file) {
   const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
-  const { kind } = sniffImage(head);
-  const bitmap = await decodeImage(file, kind, (progress) => self.postMessage({ id, progress }));
+  return decodeImage(file, sniffImage(head).kind, (progress) => self.postMessage({ id, progress }));
+}
+
+function renderScan({ rgba, width, height }, { corners, rotation, aspect, mode, strength }, maxSide) {
+  const rot = rotatedDims(width, height, rotation);
+  const size = estimateOutputSize(corners, rot.width, rot.height, aspect, 0, maxSide);
+  const warped = warpRgba(rgba, width, height, corners, size.width, size.height, rotation);
+  return { rgba: enhanceScan(warped, size.width, size.height, { mode, strength, inPlace: true }), ...size };
+}
+
+async function thumbBlob(preview, settings) {
+  const thumb = renderScan(preview, settings, THUMB_SIDE);
+  return canvasBlob(thumb.rgba, thumb.width, thumb.height, "image/jpeg", 0.8);
+}
+
+async function finishPrepare(id, pageId, preview, autoCrop, look) {
+  const { corners: found, detected } = detectCorners(preview.rgba, preview.width, preview.height);
+  const corners = detected && autoCrop ? found : fullCorners();
+  cachePreview(pageId, preview);
+  self.postMessage({
+    id,
+    ok: true,
+    preview: await canvasBlob(preview.rgba, preview.width, preview.height, "image/jpeg", 0.92),
+    thumb: await thumbBlob(preview, { corners, rotation: 0, aspect: "auto", ...look }),
+    width: preview.width,
+    height: preview.height,
+    corners,
+    found,
+    detected,
+  });
+}
+
+async function handlePrepareImage({ id, pageId, file, previewMax, look }) {
+  const bitmap = await openImage(id, file);
   const full = capSize(bitmap.width, bitmap.height);
   const scale = Math.min(1, previewMax / Math.max(full.width, full.height));
-  const pw = Math.max(16, Math.round(full.width * scale));
-  const ph = Math.max(16, Math.round(full.height * scale));
-  const previewRgba = await readBitmapRgba(bitmap, pw, ph);
-  bitmap.close();
-
-  previews.set(pageId, { rgba: new Uint8ClampedArray(previewRgba), width: pw, height: ph });
-  const { corners, detected } = detectCorners(previewRgba, pw, ph);
-  self.postMessage(
-    {
-      id,
-      ok: true,
-      previewRgba,
-      width: pw,
-      height: ph,
-      fullWidth: full.width,
-      fullHeight: full.height,
-      scaled: full.capped,
-      corners,
-      detected,
-    },
-    [previewRgba.buffer],
-  );
+  const width = Math.max(16, Math.round(full.width * scale));
+  const height = Math.max(16, Math.round(full.height * scale));
+  const rgba = readBitmapRgba(bitmap, width, height);
+  await finishPrepare(id, pageId, { rgba, width, height }, true, look);
 }
 
-function handleRegisterPreview({ id, pageId, rgba, width, height, detect }) {
-  const pixels = rgba instanceof Uint8ClampedArray ? rgba : new Uint8ClampedArray(rgba);
-  previews.set(pageId, { rgba: pixels, width, height });
-  const res = detect ? detectCorners(pixels, width, height) : null;
-  self.postMessage({ id, ok: true, corners: res?.corners || null, detected: Boolean(res?.detected) });
+function handlePreparePdfPage({ id, pageId, rgba, width, height, look }) {
+  return finishPrepare(id, pageId, { rgba, width, height }, false, look);
 }
 
-function handleRenderPreview({ id, pageId, corners, rotation, aspect, mode, strength, maxSide = 1000 }) {
-  const cached = previews.get(pageId);
-  if (!cached) {
-    self.postMessage({ id, ok: false, error: "missingCache" });
-    return;
-  }
-  const rot = rotatedDims(cached.width, cached.height, rotation);
-  const outSize = estimateOutputSize(corners, rot.width, rot.height, aspect, 0, maxSide);
-  const warped = warpRgba(cached.rgba, cached.width, cached.height, corners, outSize.width, outSize.height, rotation);
-  const enhanced = enhanceScan(warped, outSize.width, outSize.height, { mode, strength });
-  self.postMessage({ id, ok: true, rgba: enhanced, width: outSize.width, height: outSize.height }, [enhanced.buffer]);
+async function loadPreview({ pageId, preview, previewWidth: width, previewHeight: height }) {
+  let cached = previews.get(pageId);
+  if (!cached) cached = { rgba: readBitmapRgba(await createImageBitmap(preview), width, height), width, height };
+  cachePreview(pageId, cached);
+  return cached;
 }
 
-async function handleProcessPage({ id, file, rgba, width, height, corners, rotation, aspect, mode, strength, format, quality }) {
-  let raw;
-  let rawW;
-  let rawH;
+async function handleRenderPreview(data) {
+  const scan = renderScan(await loadPreview(data), data, data.maxSide);
+  self.postMessage({ id: data.id, ok: true, ...scan }, [scan.rgba.buffer]);
+}
+
+async function handleRenderThumb(data) {
+  self.postMessage({ id: data.id, ok: true, thumb: await thumbBlob(await loadPreview(data), data) });
+}
+
+async function handleProcessPage(data) {
+  const { id, corners, rotation, aspect, mode, strength, format, quality } = data;
+  let raw = data.rgba;
+  let { width: rawW, height: rawH } = data;
   let scaled = false;
-
-  if (file) {
-    const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
-    const { kind } = sniffImage(head);
-    const bitmap = await decodeImage(file, kind, (progress) => self.postMessage({ id, progress }));
+  data.rgba = null;
+  if (data.file) {
+    const bitmap = await openImage(id, data.file);
     const cap = capSize(bitmap.width, bitmap.height);
     rawW = cap.width;
     rawH = cap.height;
     scaled = cap.capped;
-    raw = await readBitmapRgba(bitmap, rawW, rawH);
-    bitmap.close();
-  } else {
-    raw = rgba instanceof Uint8ClampedArray ? rgba : new Uint8ClampedArray(rgba);
-    rawW = width;
-    rawH = height;
+    raw = readBitmapRgba(bitmap, rawW, rawH);
   }
 
   const rot = rotatedDims(rawW, rawH, rotation);
-  const outSize = estimateOutputSize(corners, rot.width, rot.height, aspect, MAX_PIXELS, 0);
-  const warped = warpRgba(raw, rawW, rawH, corners, outSize.width, outSize.height, rotation);
+  const { width, height } = estimateOutputSize(corners, rot.width, rot.height, aspect, MAX_PIXELS, 0);
+  const warped = warpRgba(raw, rawW, rawH, corners, width, height, rotation);
   raw = null;
-  const enhanced = enhanceScan(warped, outSize.width, outSize.height, { mode, strength });
+  const scan = enhanceScan(warped, width, height, { mode, strength, inPlace: true });
 
-  if (format === "pdf") {
-    if (mode === "bw") {
-      const packed = pack1Bit(enhanced, outSize.width, outSize.height);
-      const bytes = await flate(packed);
-      self.postMessage(
-        { id, ok: true, pdfKind: "bw1", bytes, width: outSize.width, height: outSize.height, scaled },
-        [bytes.buffer],
-      );
-      return;
-    }
-    const gray = mode === "gray";
-    const bytes = await encodeScanJpeg(enhanced, outSize.width, outSize.height, quality, gray);
-    self.postMessage(
-      { id, ok: true, pdfKind: gray ? "grayJpeg" : "rgbJpeg", bytes, width: outSize.width, height: outSize.height, scaled },
-      [bytes.buffer],
-    );
-    return;
+  let reply;
+  if (format === "pdf" && mode === "bw") {
+    reply = { pdfKind: "bw1", bytes: await flate(pack1Bit(scan, width, height)) };
+  } else if (format === "pdf") {
+    const { bytes, gray } = await encodeScanJpeg(scan, width, height, quality, mode === "gray");
+    reply = { pdfKind: gray ? "grayJpeg" : "rgbJpeg", bytes };
+  } else if (format === "png") {
+    reply = { type: "image/png", bytes: await encodeScanPng(scan, width, height) };
+  } else {
+    const { bytes } = await encodeScanJpeg(scan, width, height, quality, mode === "gray" || mode === "bw");
+    reply = { type: "image/jpeg", bytes };
   }
-
-  if (format === "png") {
-    const bytes = await encodeScanPng(enhanced, outSize.width, outSize.height);
-    self.postMessage(
-      { id, ok: true, type: "image/png", ext: "png", bytes, width: outSize.width, height: outSize.height, scaled },
-      [bytes.buffer],
-    );
-    return;
-  }
-
-  const gray = mode === "gray" || mode === "bw";
-  const bytes = await encodeScanJpeg(enhanced, outSize.width, outSize.height, quality, gray);
-  self.postMessage(
-    { id, ok: true, type: "image/jpeg", ext: "jpg", bytes, width: outSize.width, height: outSize.height, scaled },
-    [bytes.buffer],
-  );
+  self.postMessage({ id, ok: true, ...reply, width, height, scaled }, [reply.bytes.buffer]);
 }
 
-self.onmessage = async (e) => {
-  const data = e.data;
+const ACTIONS = {
+  prepareImage: handlePrepareImage,
+  preparePdfPage: handlePreparePdfPage,
+  renderPreview: handleRenderPreview,
+  renderThumb: handleRenderThumb,
+  processPage: handleProcessPage,
+};
+
+self.onmessage = async ({ data }) => {
   try {
-    if (data.action === "prepareImage") await handlePrepareImage(data);
-    else if (data.action === "registerPreview") handleRegisterPreview(data);
-    else if (data.action === "renderPreview") handleRenderPreview(data);
-    else if (data.action === "processPage") await handleProcessPage(data);
-    else if (data.action === "dropPage") {
-      previews.delete(data.pageId);
-      self.postMessage({ id: data.id, ok: true });
-    } else if (data.action === "clearCache") {
-      previews.clear();
-      self.postMessage({ id: data.id, ok: true });
-    } else {
-      self.postMessage({ id: data.id, ok: false, error: "unknown" });
-    }
+    await ACTIONS[data.action](data);
   } catch (err) {
     self.postMessage({ id: data.id, ok: false, error: err instanceof JobError ? err.code : "crashed" });
   }

@@ -23,6 +23,7 @@
   <link rel="modulepreload" href="../../core/image/messages.js">
   <link rel="modulepreload" href="../images-to-pdf/pdf-writer.js">
   <link rel="modulepreload" href="./scan-engine.js">
+  <link rel="modulepreload" href="./scan-pdf.js">
   <link rel="stylesheet" href="../../assets/css/style.css">
 </head>
 <body data-category="image">
@@ -71,6 +72,11 @@
         <span class="dropzone-formats">JPG, PNG, WebP, HEIC, AVIF or PDF</span>
       </label>
 
+      <div class="ds-camera-start ds-camera-btn" id="cameraStart">
+        <button class="btn btn-secondary" id="cameraStartBtn" type="button">Take photo</button>
+      </div>
+      <input type="file" id="cameraInput" accept="image/*" capture="environment" class="visually-hidden" tabindex="-1" aria-hidden="true">
+
       <form class="password-block" id="unlockForm" hidden>
         <label id="unlockLabel" for="unlockInput">Enter password to open PDF</label>
         <div class="password-row">
@@ -89,7 +95,6 @@
       <div class="file-list-bar" id="pageBar" hidden>
         <span class="file-list-count" id="pageCount"></span>
         <div class="file-list-actions">
-          <input type="file" id="cameraInput" accept="image/*" capture="environment" class="visually-hidden">
           <button class="btn btn-secondary btn-sm ds-camera-btn" id="cameraBtn" type="button">Take photo</button>
           <button class="btn btn-secondary btn-sm" id="addBtn" type="button">Add pages</button>
           <button class="btn-danger-ghost" id="clearBtn" type="button">Clear all</button>
@@ -129,7 +134,13 @@
         </div>
 
         <div class="ds-canvas-wrap" id="stageWrap">
-          <canvas class="ds-canvas" id="stageCanvas" aria-label="Document scan editor"></canvas>
+          <div role="group" aria-label="Page corners, moved with the arrow keys. Hold Shift for bigger steps" id="cornerKeys" hidden>
+            <button class="visually-hidden" type="button">Top left corner</button>
+            <button class="visually-hidden" type="button">Top right corner</button>
+            <button class="visually-hidden" type="button">Bottom right corner</button>
+            <button class="visually-hidden" type="button">Bottom left corner</button>
+          </div>
+          <canvas class="ds-canvas" id="stageCanvas" role="img" aria-label="Current page"></canvas>
         </div>
 
         <p class="hint" id="stageHint"></p>
@@ -215,7 +226,8 @@
 
         <details class="info-disclosure">
           <summary>Details &amp; limits</summary>
-          <p>Corner detection and shadow cleanup run in your browser with no uploads. Photos larger than about 16.7 megapixels are scaled down to fit the browser limit, and existing PDF pages are rendered at about 200 DPI.</p>
+          <p>Corner detection and shadow cleanup run in your browser with no uploads. Photos larger than about 16.7 megapixels are scaled down to fit the browser limit. Up to 200 pages fit in one scan.</p>
+          <p>Photos are cropped to the paper when its edges are clear. PDF pages start uncropped and are saved as pictures at about 200 DPI, so their text can't be selected afterwards.</p>
           <p>Black &amp; white PDF pages are saved as compact 1-bit scans for crisp text and small files. EXIF details such as camera model and GPS location are removed on save.</p>
         </details>
 
@@ -226,6 +238,9 @@
       </div>
 
       <div class="msg" id="msg" role="status" aria-live="polite" hidden></div>
+      <div class="actions" id="loadBar" hidden>
+        <button class="btn btn-secondary" id="loadStopBtn" type="button">Stop</button>
+      </div>
 
       <div class="result" id="result" hidden>
         <h2>

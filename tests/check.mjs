@@ -1152,6 +1152,7 @@ await section("Document Scanner engine", async () => {
     isConvexQuad,
     orderCorners,
     estimateOutputSize,
+    pageRatio,
     warpRgba,
     detectCorners,
     enhanceScan,
@@ -1265,6 +1266,407 @@ await section("Document Scanner engine", async () => {
   }
   const packed = pack1Bit(bitTest, 10, 2);
   check("pack1Bit packs 10px rows MSB-first into 2 bytes per row", packed.length === 4 && packed[0] === 0xaa && packed[1] === 0x80 && packed[2] === 0xaa && packed[3] === 0x80, JSON.stringify([...packed]));
+
+  const at = (buf, w, x, y) => [...buf.subarray((y * w + x) * 4, (y * w + x) * 4 + 3)];
+  const paint = (w, h, color) => {
+    const buf = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const c = color(x, y);
+        const o = (y * w + x) * 4;
+        buf[o] = c[0] ?? c;
+        buf[o + 1] = c[1] ?? c;
+        buf[o + 2] = c[2] ?? c;
+        buf[o + 3] = 255;
+      }
+    }
+    return buf;
+  };
+  const depthIn = (quad, x, y) =>
+    Math.min(
+      ...quad.map((a, i) => {
+        const b = quad[(i + 1) % 4];
+        return ((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x)) / Math.hypot(b.x - a.x, b.y - a.y);
+      }),
+    );
+  const missBy = (found, quad, w, h) =>
+    found.detected ? Math.max(...found.corners.map((c, i) => Math.hypot(c.x * (w - 1) - quad[i].x, c.y * (h - 1) - quad[i].y))) : Infinity;
+
+  const flatPage = paint(500, 700, (x, y) => {
+    if (y < 90) return [20, 60, 120];
+    const inTable = x >= 40 && x <= 460 && y >= 150 && y <= 560;
+    if (inTable && ((x - 40) % 105 < 2 || (y - 150) % 41 < 2)) return 40;
+    if (x > 50 && x < 440 && y > 600 && y % 18 < 5 && x % 9 < 6) return 60;
+    return 255;
+  });
+  check("a flat page with a header bar and a table isn't cropped", !detectCorners(flatPage, 500, 700).detected);
+
+  const framed = [{ x: 70, y: 60 }, { x: 420, y: 80 }, { x: 440, y: 560 }, { x: 50, y: 540 }];
+  const frameScene = paint(500, 640, (x, y) => {
+    const depth = depthIn(framed, x, y);
+    if (depth < 0) return [96, 72, 50];
+    return depth > 40 && depth < 44 ? 30 : 235;
+  });
+  const frameMiss = missBy(detectCorners(frameScene, 500, 640), framed, 500, 640);
+  check("a printed frame inside the page isn't taken for its edge", frameMiss < 12, `off by ${frameMiss.toFixed(1)} px`);
+
+  const paleScene = paint(500, 640, (x, y) => (depthIn(framed, x, y) < 0 ? [186, 176, 160] : [232, 231, 228]));
+  const paleMiss = missBy(detectCorners(paleScene, 500, 640), framed, 500, 640);
+  check("white paper on a light desk is found at its edge", paleMiss < 12, `off by ${paleMiss.toFixed(1)} px`);
+
+  const shoot = (tilt, turn) => {
+    const [w, h] = [3000, 4000];
+    const [ct, st, cz, sz] = [Math.cos(tilt), Math.sin(tilt), Math.cos(turn), Math.sin(turn)];
+    return [[-105, -148.5], [105, -148.5], [105, 148.5], [-105, 148.5]].map(([x, y]) => {
+      const [rx, ry] = [x * cz - y * sz, x * sz + y * cz];
+      const z = 620 + ry * st;
+      return { x: (w / 2 + (3000 * rx) / z) / w, y: (h / 2 + (3000 * ry * ct) / z) / h };
+    });
+  };
+  for (const [tilt, turn] of [[0.45, 0], [0.6, 0.12], [0.9, 0.05]]) {
+    const { ratio } = pageRatio(shoot(tilt, turn), 3000, 4000);
+    check(`an A4 page tilted ${Math.round((tilt * 180) / Math.PI)} degrees keeps its proportions`, Math.abs(ratio * (297 / 210) - 1) < 0.04, `ratio ${ratio.toFixed(3)}`);
+  }
+  const steep = estimateOutputSize(shoot(0.9, 0.05), 3000, 4000, "a4");
+  check("the A4 shape stays portrait for a steeply tilted page", steep.width < steep.height, JSON.stringify(steep));
+
+  check("corners in reverse order are refused", !isConvexQuad([start[1], start[0], start[3], start[2]]));
+
+  const quarters = paint(80, 60, (x, y) => (y < 30 ? (x < 40 ? [250, 0, 0] : [0, 250, 0]) : x < 40 ? [0, 0, 250] : [250, 250, 0]));
+  const names = { "250,0,0": "red", "0,250,0": "green", "0,0,250": "blue", "250,250,0": "yellow" };
+  const inset = [{ x: 0.05, y: 0.05 }, { x: 0.95, y: 0.05 }, { x: 0.95, y: 0.95 }, { x: 0.05, y: 0.95 }];
+  for (const [rotation, want] of [[0, "red green yellow blue"], [90, "blue red green yellow"], [180, "yellow blue red green"], [270, "green yellow blue red"]]) {
+    const [w, h] = rotation % 180 ? [60, 80] : [80, 60];
+    for (const corners of [fullCorners(), inset]) {
+      const out = warpRgba(quarters, 80, 60, corners, w, h, rotation);
+      const got = [[6, 6], [w - 7, 6], [w - 7, h - 7], [6, h - 7]].map(([x, y]) => names[at(out, w, x, y)]).join(" ");
+      check(`a page turned ${rotation} degrees is saved the right way round`, got === want, got);
+    }
+  }
+
+  const blocks = (size) => {
+    const u = size / 100;
+    const inside = (x, y, [x0, y0, x1, y1]) => x >= x0 * u && x < x1 * u && y >= y0 * u && y < y1 * u;
+    return paint(size, size, (x, y) => {
+      const light = 0.72 + (0.28 * x) / size;
+      if (y < 12 * u) return [24 * light, 26 * light, 30 * light];
+      if (inside(x, y, [10, 25, 45, 55])) return [28 * light, 28 * light, 28 * light];
+      if (inside(x, y, [55, 25, 90, 55])) return [200 * light, 30 * light, 36 * light];
+      if (y > 65 * u && y < 90 * u && x > 10 * u && x < 90 * u && (y / u) % 8 < 3) return 50 * light;
+      return [240 * light, 236 * light, 226 * light];
+    });
+  };
+  const spots = (buf, size) => Object.fromEntries(
+    Object.entries({ band: [50, 6], black: [27, 40], red: [72, 40], paper: [50, 60] }).map(([k, [x, y]]) => [k, at(buf, size, (x * size) / 100, (y * size) / 100)]),
+  );
+  const page300 = blocks(300);
+  for (const mode of ["color", "gray", "bw"]) {
+    const out = spots(enhanceScan(page300, 300, 300, { mode, strength: 50 }), 300);
+    const solid = Math.max(...out.band, ...out.black) < 60 && Math.min(...out.paper) > 235;
+    const red = mode !== "color" || (out.red[0] > 170 && out.red[1] < 70);
+    check(`solid blocks stay solid in the ${mode} look`, solid && red, JSON.stringify(out));
+    const own = new Uint8ClampedArray(page300);
+    enhanceScan(own, 300, 300, { mode, strength: 50, inPlace: true });
+    check(`the ${mode} look gives the same result when it reuses the buffer`, Buffer.compare(Buffer.from(own), Buffer.from(enhanceScan(page300, 300, 300, { mode, strength: 50 }))) === 0);
+  }
+
+  const strokes = (size) => paint(size, size, (x, y) => ((x / size) * 20) % 2 < 1 && y > size * 0.1 && y < size * 0.9 ? 118 : 236);
+  const inkShare = (size) => {
+    const out = enhanceScan(strokes(size), size, size, { mode: "bw", strength: 50, inPlace: true });
+    let ink = 0;
+    for (let i = 0; i < out.length; i += 4) if (!out[i]) ink++;
+    return ink / (size * size);
+  };
+  const [small, large] = [inkShare(700), inkShare(2100)];
+  check("Black & white looks the same in the preview and the full-size file", Math.abs(small - large) < 0.03, `${small.toFixed(3)} and ${large.toFixed(3)}`);
+});
+
+await section("Document Scanner PDF", async () => {
+  const { buildScanPdf, placeScan } = await importModule("tools/document-scanner/scan-pdf.js");
+  const drawn = placeScan({ width: 1654, height: 2339, ptPerPx: 72 / 200 }, "fit", 0);
+  check("a PDF page drawn at 200 DPI keeps its size on Fit to scan", Math.abs(drawn.pageW - 595.4) < 1 && Math.abs(drawn.pageH - 842) < 1, JSON.stringify(drawn));
+  const wide = placeScan({ width: 2000, height: 1000, ptPerPx: 0.75 }, "a4", 18);
+  check("a wide scan gets a sideways A4 page inside its margin", wide.pageW > wide.pageH && Math.abs(wide.x - 18) < 0.01 && Math.abs(wide.w / wide.h - 2) < 0.001, JSON.stringify(wide));
+  const item = (pdfKind, width) => ({ pdfKind, width, height: 100, ptPerPx: 0.75, bytes: ascii("data-" + pdfKind) });
+  const bytes = Buffer.from(await buildScanPdf([item("bw1", 80), item("grayJpeg", 90), item("rgbJpeg", 70)], "letter", 0).arrayBuffer());
+  const text = bytes.toString("latin1");
+  const image = (width) => text.match(new RegExp(`/Width ${width} [^\\n]*`))?.[0] || "";
+  check("each kind of page is labeled with its own color space and filter", /DeviceGray.*Component 1 .*Flate/.test(image(80)) && /DeviceGray.*Component 8 .*DCT/.test(image(90)) && /DeviceRGB.*Component 8 .*DCT/.test(image(70)));
+  const offsets = [...text.slice(text.lastIndexOf("\nxref")).matchAll(/^(\d{10}) 00000 n/gm)].map((m) => Number(m[1]));
+  check("the PDF's object table points at every object", offsets.length === 12 && offsets.every((o, i) => text.startsWith(`${i + 1} 0 obj`, o)));
+  check("the PDF lists its pages in order", /\/Count 3 \/Kids \[6 0 R 9 0 R 12 0 R\]/.test(text));
+});
+
+function withGlobals(values) {
+  const before = Object.keys(values).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  for (const [k, value] of Object.entries(values)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  return () => {
+    for (const [k, old] of before) {
+      if (old) Object.defineProperty(globalThis, k, old);
+      else delete globalThis[k];
+    }
+  };
+}
+
+class FakeImageData {
+  constructor(data, width, height) {
+    Object.assign(this, { data, width, height });
+  }
+}
+
+await section("Document Scanner worker", async () => {
+  const photo = { width: 200, height: 260, data: new Uint8ClampedArray(200 * 260 * 4) };
+  for (let y = 0; y < 260; y++) {
+    for (let x = 0; x < 200; x++) photo.data.fill(x > 30 && x < 170 && y > 25 && y < 235 ? 238 : 60, (y * 200 + x) * 4, (y * 200 + x) * 4 + 4);
+  }
+  const drawn = new WeakMap();
+  class FakeCanvas {
+    constructor(width, height) {
+      Object.assign(this, { width, height, data: new Uint8ClampedArray(width * height * 4) });
+    }
+    getContext() {
+      return {
+        fillRect() {},
+        putImageData: (image) => (this.data = image.data),
+        drawImage: (bitmap) => (this.data = new Uint8ClampedArray(bitmap.data)),
+        getImageData: () => ({ data: this.data }),
+      };
+    }
+    async convertToBlob({ type }) {
+      const blob = new Blob([this.data], { type });
+      drawn.set(blob, { width: this.width, height: this.height, data: this.data });
+      return blob;
+    }
+  }
+  const replies = [];
+  const restore = withGlobals({
+    self: { postMessage: (m) => replies.push(m) },
+    ImageData: FakeImageData,
+    OffscreenCanvas: FakeCanvas,
+    createImageBitmap: async (blob) => {
+      if (blob.name === "broken.jpg") throw new Error("can't decode");
+      return { ...(drawn.get(blob) || photo), close() {} };
+    },
+  });
+  try {
+    await importModule("tools/document-scanner/scan-worker.js");
+    let id = 0;
+    const run = async (job) => {
+      await globalThis.self.onmessage({ data: { id: ++id, ...job } });
+      return replies.find((m) => m.id === id && "ok" in m);
+    };
+    const jpeg = (name) => new File([Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16])], name, { type: "image/jpeg" });
+    const look = { mode: "color", strength: 50 };
+    const pages = [];
+    for (let pageId = 1; pageId <= 5; pageId++) pages.push(await run({ action: "prepareImage", pageId, file: jpeg("ok.jpg"), previewMax: 1100, look }));
+    const [first] = pages;
+    check("a photo is cropped to the paper and gets a preview and a thumbnail", first?.ok && first.detected && first.corners[0].x > 0.1 && first.preview.size > 0 && first.thumb.size > 0);
+    const fromPdf = await run({ action: "preparePdfPage", pageId: 9, rgba: new Uint8ClampedArray(photo.data), width: 200, height: 260, look });
+    check("a PDF page starts whole and keeps the found edges for Auto-detect", fromPdf?.ok && fromPdf.corners[0].x === 0 && fromPdf.found[0].x > 0.1);
+    const shape = { corners: first.corners, rotation: 0, aspect: "auto", mode: "bw", strength: 50 };
+    const again = await run({ action: "renderPreview", pageId: 1, preview: first.preview, previewWidth: 200, previewHeight: 260, maxSide: 1000, ...shape });
+    check("a page that left the worker's memory still renders", again?.ok && again.width > 100 && again.rgba.length === again.width * again.height * 4);
+    const broken = await run({ action: "prepareImage", pageId: 6, file: jpeg("broken.jpg"), previewMax: 1100, look });
+    check("a photo that can't be decoded gets an answer", broken?.ok === false && broken.error === "decode", JSON.stringify(broken));
+    const gray = await run({ action: "processPage", file: jpeg("ok.jpg"), ...shape, mode: "gray", format: "pdf", quality: 85 });
+    check("a grayscale page is labeled RGB when the JPEG encoder can't load", gray?.ok && gray.pdfKind === "rgbJpeg", gray?.pdfKind);
+    const bw = await run({ action: "processPage", file: jpeg("ok.jpg"), ...shape, format: "pdf", quality: 85 });
+    check("a Black & white page is packed at 1 bit per pixel", bw?.pdfKind === "bw1" && zlib.inflateSync(bw.bytes).length === Math.ceil(bw.width / 8) * bw.height);
+  } finally {
+    restore();
+  }
+});
+
+function fakePage(html) {
+  const VOID = new Set(["input", "link", "meta", "img", "br", "path"]);
+  const matches = (el, part) => {
+    const [, tag, rest] = part.match(/^([a-z0-9]*)(.*)$/i);
+    if (tag && el.tag !== tag) return false;
+    return [...rest.matchAll(/\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/g)].every(([, cls, name, value]) =>
+      cls ? el.className.split(" ").includes(cls) : name in el.attrs && (value === undefined || el.attrs[name] === value),
+    );
+  };
+  class FakeElement {
+    constructor(tag, attrs = {}) {
+      Object.assign(this, { tag, attrs, children: [], parentElement: null, listeners: {}, text: "", files: [] });
+      Object.assign(this, { value: attrs.value ?? "", checked: "checked" in attrs, hidden: "hidden" in attrs, disabled: "disabled" in attrs, inert: false });
+      this.style = { setProperty() {} };
+      this.classList = { add() {}, remove() {}, toggle() {} };
+      this.dataset = new Proxy(attrs, {
+        get: (a, k) => a["data-" + String(k).replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())],
+        set: (a, k, v) => ((a["data-" + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())] = String(v)), true),
+      });
+    }
+    get className() { return this.attrs.class || ""; }
+    set className(v) { this.attrs.class = v; }
+    get textContent() { return this.text + this.children.map((c) => c.textContent).join(""); }
+    set textContent(v) { this.children = []; this.text = String(v); }
+    set innerHTML(v) { this.text = ""; this.children = []; build(this, v); }
+    get lastElementChild() { return this.children.at(-1); }
+    get clientWidth() { return 700; }
+    append(...items) {
+      for (const item of items) {
+        const el = item instanceof FakeElement ? item : Object.assign(new FakeElement("#text"), { text: String(item) });
+        el.parentElement = this;
+        this.children.push(el);
+      }
+    }
+    replaceChildren(...items) { this.children = []; this.append(...items); }
+    setAttribute(name, value) { this.attrs[name] = String(value); }
+    getAttribute(name) { return this.attrs[name] ?? null; }
+    toggleAttribute(name, on) { if (on) this.attrs[name] = ""; else delete this.attrs[name]; }
+    all() { return this.children.flatMap((c) => [c, ...c.all()]); }
+    querySelectorAll(selector) {
+      const parts = selector.split(" ");
+      const last = parts.pop();
+      return this.all().filter((el) => matches(el, last) && parts.every((p) => el.closest(p)));
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    closest(selector) { return matches(this, selector) ? this : this.parentElement?.closest(selector) || null; }
+    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+    fire(type, event = {}) { for (const fn of this.listeners[type] || []) fn({ preventDefault() {}, stopPropagation() {}, ...event }); }
+    click() { if (!this.disabled) this.fire("click"); }
+    focus() {}
+    scrollIntoView() {}
+    setPointerCapture() {}
+    getBoundingClientRect() { return { left: 0, top: 0, width: 700, height: 500 }; }
+    getContext() {
+      return new Proxy({}, { get: (t, k) => t[k] ?? (k === "getImageData" ? (x, y, w, h) => new FakeImageData(new Uint8ClampedArray(w * h * 4), w, h) : () => {}) });
+    }
+  }
+  function build(root, source) {
+    let parent = root;
+    for (const [, close, tag, attrText, text] of source.matchAll(/<(\/?)([a-z][a-z0-9]*)([^>]*)>|([^<]+)/gi)) {
+      if (text) {
+        if (text.trim() && !parent.children.length) parent.text += text.trim();
+      } else if (close) {
+        for (let el = parent; el && el !== root; el = el.parentElement) if (el.tag === tag) { parent = el.parentElement; break; }
+      } else {
+        const el = new FakeElement(tag, Object.fromEntries([...attrText.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map((m) => [m[1], m[2] ?? ""])));
+        parent.append(el);
+        if (!VOID.has(tag) && !attrText.endsWith("/")) parent = el;
+      }
+    }
+  }
+  const root = new FakeElement("html");
+  build(root, html.slice(html.indexOf("<head>")).replace(/<!--[\s\S]*?-->|<(script|style)[\s\S]*?<\/\1>/g, ""));
+  for (const el of root.querySelectorAll("select")) el.value = (el.querySelector("option[selected]") || el.querySelector("option")).attrs.value;
+  return {
+    documentElement: root,
+    querySelector: (s) => root.querySelector(s),
+    querySelectorAll: (s) => root.querySelectorAll(s),
+    getElementById: (id) => root.all().find((el) => el.attrs.id === id) || null,
+    createElement: (tag) => new FakeElement(tag),
+    addEventListener() {},
+  };
+}
+
+await section("Document Scanner page", async () => {
+  const document = fakePage(read("tools/document-scanner/index.html"));
+  const $ = (id) => document.getElementById(id);
+  const crop = [{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.1 }, { x: 0.9, y: 0.9 }, { x: 0.1, y: 0.9 }];
+  const full = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
+  const jobs = [];
+  let hold = "";
+  class FakeWorker {
+    postMessage(data) {
+      jobs.push(data);
+      if (data.action === hold) return;
+      const flat = data.file?.name.startsWith("flat");
+      const answer = {
+        prepareImage: () => ({ preview: new Blob(["p"]), thumb: new Blob(["t"]), width: 80, height: 100, corners: flat ? full : crop, found: flat ? full : crop, detected: !flat }),
+        renderPreview: () => ({ rgba: new Uint8ClampedArray(16), width: 2, height: 2 }),
+        renderThumb: () => ({ thumb: new Blob(["t"]) }),
+        processPage: () => ({ pdfKind: "rgbJpeg", type: "image/jpeg", bytes: ascii("scan"), width: 80, height: 100, scaled: false }),
+      }[data.action]();
+      const reply = data.file?.name.startsWith("bad") ? { ok: false, error: "decode" } : { ok: true, ...answer };
+      setTimeout(() => this.stopped || this.onmessage({ data: { id: data.id, ...reply } }), 0);
+    }
+    terminate() {
+      this.stopped = true;
+    }
+  }
+  const restore = withGlobals({
+    document,
+    window: { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    localStorage: { getItem: () => null, setItem() {} },
+    getComputedStyle: () => ({ paddingLeft: "0", paddingRight: "0", getPropertyValue: () => "" }),
+    innerHeight: 800,
+    devicePixelRatio: 1,
+    ImageData: FakeImageData,
+    OffscreenCanvas: class {},
+    ResizeObserver: class { observe() {} },
+    createImageBitmap: async () => ({ width: 80, height: 100, close() {} }),
+    Worker: FakeWorker,
+  });
+  try {
+    const until = async (done) => {
+      for (let i = 0; i < 400 && !done(); i++) await new Promise((r) => setTimeout(r, 5));
+      return done();
+    };
+    const jpeg = (name) => new File([Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0, 0, 0, 0, 0, 0])], name, { type: "image/jpeg" });
+    const add = async (...files) => {
+      $("fileInput").files = files;
+      $("fileInput").fire("change");
+      await until(() => $("loadBar").hidden);
+    };
+    const said = () => $("msg").textContent;
+    const ready = () => !$("stage").hidden && !$("stage").inert && !$("options").children[0].inert;
+    await importModule("tools/document-scanner/app.js");
+
+    check("Take photo is offered before the first page", !$("cameraStart").hidden && $("cameraStartBtn").closest(".ds-camera-start") !== null);
+    await add(new File([ascii("%PDF-1.7\n%%EOF")], "letter.pdf", { type: "application/pdf" }));
+    check("a PDF goes to the PDF reader instead of being skipped", /PDF reader/.test(said()), said());
+
+    await add(jpeg("bad.jpg"), jpeg("one.jpg"), jpeg("flat.jpg"), jpeg("two.jpg"), new File(["text"], "notes.txt"));
+    check("one unreadable photo doesn't hide the good ones", ready() && $("pageCount").textContent === "3 pages" && /bad\.jpg/.test(said()) && /1 unsupported file/.test(said()), said());
+    const labels = () => $("pageStrip").children.map((b) => b.getAttribute("aria-label"));
+    check("cropped pages are marked", labels().map((l) => l.endsWith(", cropped")).join() === "true,false,true" && /Cropped 2 of 3 pages/.test(said()), labels().join(" / "));
+
+    hold = "processPage";
+    $("exportBtn").click();
+    await until(() => jobs.at(-1).action === "processPage");
+    $("stopBtn").click();
+    check("Stop during a save unlocks the page", (await until(ready)) && said() === "Stopped before saving." && $("result").hidden && $("stopBtn").hidden, said());
+    hold = "";
+    $("exportBtn").click();
+    check("saving works again after Stop", (await until(() => !$("result").hidden)) && $("statPages").textContent === "3" && $("downloadBtn").download === "one_scanned.pdf", said());
+
+    hold = "prepareImage";
+    $("fileInput").files = [jpeg("three.jpg")];
+    $("fileInput").fire("change");
+    await until(() => jobs.at(-1).action === "prepareImage");
+    check("Stop is offered while files load", !$("loadBar").hidden);
+    $("loadStopBtn").click();
+    check("Stop while files load keeps the earlier pages", (await until(ready)) && $("pageCount").textContent === "3 pages" && said() === "Stopped.", said());
+    hold = "";
+
+    $("aspectSelect").value = "id";
+    $("aspectSelect").fire("change");
+    const bw = document.querySelectorAll('input[name="scanMode"]').find((r) => r.value === "bw");
+    for (const r of document.querySelectorAll('input[name="scanMode"]')) r.checked = r === bw;
+    bw.fire("change");
+    jobs.length = 0;
+    $("applyAllBtn").click();
+    await until(() => jobs.filter((j) => j.action === "renderThumb").length >= 3);
+    const redrawn = jobs.filter((j) => j.action === "renderThumb");
+    check("Apply look updates every thumbnail and leaves the page shape alone", redrawn.length === 3 && redrawn.every((j) => j.mode === "bw") && redrawn.map((j) => j.aspect).sort().join() === "auto,auto,id", JSON.stringify(redrawn.map((j) => [j.mode, j.aspect])));
+
+    const cornersView = document.querySelectorAll('input[name="viewMode"]').find((r) => r.value === "corners");
+    for (const r of document.querySelectorAll('input[name="viewMode"]')) r.checked = r === cornersView;
+    cornersView.fire("change");
+    const corner = $("cornerKeys").querySelectorAll("button")[0];
+    const place = corner.textContent;
+    await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 5; i++) corner.fire("keydown", { key: "ArrowRight", shiftKey: true });
+    check("arrow keys move a corner", /^Top left corner, 10% across/.test(place) && !corner.textContent.startsWith("Top left corner, 10% across"), `${place} then ${corner.textContent}`);
+
+    $("clearBtn").click();
+    check("Clear all goes back to the start", !$("dropzone").hidden && $("stage").hidden && !$("cameraStart").hidden);
+  } finally {
+    restore();
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

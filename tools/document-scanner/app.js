@@ -9,12 +9,11 @@ import {
   moveItem,
   downloadName,
 } from "../../assets/js/common.js";
-import { sniffFile, capSize, MAX_PIXELS } from "../../assets/js/codecs.js";
+import { sniffFile, MAX_PIXELS } from "../../assets/js/codecs.js";
 import { openPdf, drawPdfPage } from "../../assets/js/pdfjs.js";
 import { bindZipButton } from "../../assets/js/zip.js";
 import { looksLikePdf } from "../../core/pdf/files.js";
 import { DECODE_ERRORS, OLD_BROWSER, ZIP_FAILED } from "../../core/image/messages.js";
-import { createPdf } from "../images-to-pdf/pdf-writer.js";
 import {
   fullCorners,
   cloneCorners,
@@ -23,6 +22,7 @@ import {
   isConvexQuad,
   rotatedDims,
 } from "./scan-engine.js";
+import { buildScanPdf } from "./scan-pdf.js";
 
 initTheme(document.querySelector(".theme-toggle"));
 initPasswordToggles();
@@ -33,10 +33,11 @@ const panel = dz.closest(".panel");
 const fileInput = $("fileInput");
 const cameraInput = $("cameraInput");
 const cameraBtn = $("cameraBtn");
+const cameraStart = $("cameraStart");
+const cameraStartBtn = $("cameraStartBtn");
 const unlockForm = $("unlockForm");
 const unlockLabel = $("unlockLabel");
 const unlockInput = $("unlockInput");
-const unlockBtn = $("unlockBtn");
 const unlockSkipBtn = $("unlockSkipBtn");
 const pageBar = $("pageBar");
 const pageCount = $("pageCount");
@@ -55,6 +56,7 @@ const autoCornersBtn = $("autoCornersBtn");
 const resetCornersBtn = $("resetCornersBtn");
 const stageWrap = $("stageWrap");
 const stageCanvas = $("stageCanvas");
+const cornerKeys = $("cornerKeys");
 const stageHint = $("stageHint");
 const options = $("options");
 const rotLeftBtn = $("rotLeftBtn");
@@ -74,6 +76,8 @@ const qualityRange = $("qualityRange");
 const qualityVal = $("qualityVal");
 const exportBtn = $("exportBtn");
 const stopBtn = $("stopBtn");
+const loadBar = $("loadBar");
+const loadStopBtn = $("loadStopBtn");
 const msgBox = $("msg");
 const result = $("result");
 const resultTitle = $("resultTitle");
@@ -88,25 +92,41 @@ const outputGrid = $("outputGrid");
 const viewRadios = [...document.querySelectorAll('input[name="viewMode"]')];
 const modeRadios = [...document.querySelectorAll('input[name="scanMode"]')];
 const formatRadios = [...document.querySelectorAll('input[name="exportFormat"]')];
+const cornerBtns = [...cornerKeys.querySelectorAll("button")];
 
 const { showMsg, hideMsg } = createStatus(msgBox);
 const worker = createJobRunner("./scan-worker.js", "module");
 const ctx = stageCanvas.getContext("2d");
 
 const GUTTER = 20;
-const PDF_PREVIEW_MAX = 1100;
+const PREVIEW_SIDE = 1100;
+const RENDER_SIDE = 1000;
 const PDF_EXPORT_DPI = 200;
-const PDF_PAGES = { a4: [595.28, 841.89], letter: [612, 792] };
+const PX_TO_PT = 0.75;
 const IMAGE_KINDS = new Set(["jpeg", "png", "webp", "heic", "avif", "gif"]);
+const MAX_PAGES = 200;
+const KEEP_OPEN = 4;
+const START_LOOK = { mode: "color", strength: 50 };
+const CORNER_NAMES = ["Top left", "Top right", "Bottom right", "Bottom left"];
+const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const CROP_ICON =
+  '<svg class="ds-thumb-crop" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>';
+
+class Stopped extends Error {}
+class PageLimit extends Error {}
 
 let pages = [];
 let activeId = null;
 let nextPageId = 1;
 let busy = false;
 let stopping = false;
+let stopRun = null;
 let comparing = false;
-let previewToken = 0;
+let rendering = false;
+let renderRun = 0;
+let openIds = [];
 let dragState = null;
+let keyCorner = -1;
 let drawRect = { g: GUTTER, imgW: 1, imgH: 1, dpr: 1, cssW: 1, cssH: 1 };
 let resultUrls = [];
 let outputFiles = [];
@@ -136,9 +156,21 @@ function activePage() {
   return pages.find((p) => p.id === activeId) || null;
 }
 
-function pageSettingsKey(page, mode = page.mode, strength = page.strength) {
+function shapeKey(page) {
   const c = page.corners.map((pt) => `${pt.x.toFixed(4)},${pt.y.toFixed(4)}`).join(";");
-  return `${page.rotation}|${page.aspect}|${mode}|${strength}|${c}`;
+  return `${page.rotation}|${page.aspect}|${c}`;
+}
+
+function settingsKey(page, mode = page.mode) {
+  return `${shapeKey(page)}|${mode}|${mode === "original" ? 0 : page.strength}`;
+}
+
+function sameCorners(a, b) {
+  return a.every((p, i) => Math.abs(p.x - b[i].x) < 1e-6 && Math.abs(p.y - b[i].y) < 1e-6);
+}
+
+function plural(n, word) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
 function themeColors() {
@@ -175,10 +207,25 @@ function releasePdfRef(pdfDoc) {
   }
 }
 
+function closePage(page) {
+  page.source?.close();
+  page.source = null;
+  page.render = null;
+  page.original = null;
+}
+
 function freePage(page) {
+  closePage(page);
   if (page.thumbUrl) URL.revokeObjectURL(page.thumbUrl);
   releasePdfRef(page.pdfDoc);
-  worker.run({ action: "dropPage", pageId: page.id }).catch(() => {});
+}
+
+function closeOldPages() {
+  openIds = [activeId, ...openIds.filter((id) => id !== activeId)];
+  for (const id of openIds.splice(KEEP_OPEN)) {
+    const page = pages.find((p) => p.id === id);
+    if (page) closePage(page);
+  }
 }
 
 function canvasFromRgba(rgba, width, height) {
@@ -194,51 +241,39 @@ function rgbaFromCanvas(canvas) {
   return new Uint8ClampedArray(data.buffer.slice(0));
 }
 
-function makeThumbUrl(canvas) {
-  return new Promise((resolve) => {
-    const scale = Math.min(1, 160 / Math.max(canvas.width, canvas.height));
-    const tw = Math.max(16, Math.round(canvas.width * scale));
-    const th = Math.max(16, Math.round(canvas.height * scale));
-    const t = document.createElement("canvas");
-    t.width = tw;
-    t.height = th;
-    const tctx = t.getContext("2d", { alpha: false });
-    tctx.fillStyle = "#fff";
-    tctx.fillRect(0, 0, tw, th);
-    tctx.drawImage(canvas, 0, 0, tw, th);
-    t.toBlob((blob) => {
-      t.width = t.height = 0;
-      resolve(blob ? URL.createObjectURL(blob) : null);
-    }, "image/jpeg", 0.78);
-  });
-}
-
-async function updateThumb(page, sourceCanvas) {
-  const nextUrl = await makeThumbUrl(sourceCanvas);
-  if (!nextUrl) return;
-  if (!pages.includes(page)) {
-    URL.revokeObjectURL(nextUrl);
-    return;
-  }
+function setThumb(page, blob) {
   const prev = page.thumbUrl;
-  page.thumbUrl = nextUrl;
+  page.thumbUrl = URL.createObjectURL(blob);
   const img = pageStrip.querySelector(`.ds-thumb[data-id="${page.id}"] img`);
-  if (img) img.src = nextUrl;
+  if (img) img.src = page.thumbUrl;
   if (prev) URL.revokeObjectURL(prev);
 }
 
-function lockUi(on, allowStop = false) {
+function lockUi(on, stopButton = null) {
   busy = on;
-  for (const el of options.children) {
-    if (allowStop && el === stopBtn.parentElement) continue;
-    el.inert = on;
-  }
-  pageBar.inert = on;
-  pageStrip.inert = on;
-  stage.inert = on;
+  for (const el of options.children) el.inert = on && !(stopButton === stopBtn && el === stopBtn.parentElement);
+  for (const el of [dz, cameraStart, pageBar, pageStrip, stage]) el.inert = on;
   exportBtn.disabled = on || !pages.length;
-  stopBtn.hidden = !(on && allowStop);
-  stopBtn.disabled = false;
+  stopBtn.hidden = stopButton !== stopBtn;
+  loadBar.hidden = stopButton !== loadStopBtn;
+  stopBtn.disabled = loadStopBtn.disabled = false;
+  if (!on) pumpRenders();
+}
+
+function guard(promise) {
+  if (stopping) throw new Stopped();
+  return Promise.race([promise, new Promise((_, reject) => (stopRun = () => reject(new Stopped())))]);
+}
+
+function stopWork() {
+  if (!busy || stopping) return;
+  stopping = true;
+  stopBtn.disabled = loadStopBtn.disabled = true;
+  worker.cancel();
+  renderRun++;
+  rendering = false;
+  finishUnlock(null);
+  stopRun?.();
 }
 
 function syncExportControls() {
@@ -260,19 +295,24 @@ function syncViewBars() {
   const view = getViewMode();
   previewBar.hidden = view !== "preview";
   cornerBar.hidden = view !== "corners";
+  cornerKeys.hidden = view !== "corners";
+  stageCanvas.dataset.view = view;
   const page = activePage();
   if (!page) {
     stageHint.textContent = "";
     return;
   }
   if (view === "corners") {
-    stageHint.textContent = "Drag the four corner handles or any edge to frame the page. Hold a corner to zoom in.";
-  } else if (page.detected && !isDefaultCorners(page.corners)) {
-    stageHint.textContent = "Page corners were detected automatically. Switch to Adjust corners to fine-tune them.";
+    syncCornerKeys(page);
+    stageHint.textContent = "Drag a corner or an edge to frame the page. Hold a corner to zoom in, or press Tab and use the arrow keys.";
   } else if (isDefaultCorners(page.corners)) {
-    stageHint.textContent = "Using the full page. Switch to Adjust corners if this photo was taken at an angle.";
+    stageHint.textContent = page.detected
+      ? "Using the full page. If this is a photo of paper, open Adjust corners and press Auto-detect."
+      : "Using the full page. Switch to Adjust corners if this photo was taken at an angle.";
+  } else if (sameCorners(page.corners, page.autoCorners)) {
+    stageHint.textContent = "Cropped to the paper's edges. If something is missing, open Adjust corners and press Full image.";
   } else {
-    stageHint.textContent = "Showing flattened and cleaned scan. Switch to Adjust corners to tweak the crop.";
+    stageHint.textContent = "Showing the flattened and cleaned scan. Switch to Adjust corners to change the crop.";
   }
   compareBtn.disabled = page.mode === "original";
 }
@@ -281,6 +321,7 @@ function syncPageControls() {
   const page = activePage();
   const has = pages.length > 0;
   dz.hidden = has;
+  cameraStart.hidden = has;
   pageBar.hidden = !has;
   pageStrip.hidden = pages.length <= 1;
   stage.hidden = !has;
@@ -307,8 +348,17 @@ function syncPageControls() {
   autoCornersBtn.disabled = !page.detected;
   resetCornersBtn.disabled = isDefaultCorners(page.corners);
 
+  syncStripItem(page);
   syncViewBars();
   syncExportControls();
+}
+
+function syncStripItem(page) {
+  const btn = pageStrip.querySelector(`.ds-thumb[data-id="${page.id}"]`);
+  if (!btn) return;
+  const cropped = !isDefaultCorners(page.corners);
+  btn.querySelector(".ds-thumb-crop").toggleAttribute("hidden", !cropped);
+  btn.setAttribute("aria-label", `Page ${pages.indexOf(page) + 1}: ${page.name}${cropped ? ", cropped" : ""}`);
 }
 
 function renderStrip() {
@@ -320,7 +370,6 @@ function renderStrip() {
     btn.role = "option";
     btn.dataset.id = String(page.id);
     btn.setAttribute("aria-selected", String(page.id === activeId));
-    btn.setAttribute("aria-label", `Page ${i + 1}: ${page.name}`);
 
     const img = document.createElement("img");
     img.className = "ds-thumb-img";
@@ -329,11 +378,13 @@ function renderStrip() {
 
     const num = document.createElement("span");
     num.className = "ds-thumb-num";
-    num.textContent = String(i + 1);
+    num.innerHTML = CROP_ICON;
+    num.append(String(i + 1));
 
     btn.append(img, num);
     btn.addEventListener("click", () => selectPage(page.id));
     pageStrip.append(btn);
+    syncStripItem(page);
   });
 }
 
@@ -342,6 +393,7 @@ function selectPage(id) {
   activeId = id;
   comparing = false;
   dragState = null;
+  closeOldPages();
   for (const el of pageStrip.children) {
     const sel = Number(el.dataset.id) === id;
     el.setAttribute("aria-selected", String(sel));
@@ -396,7 +448,7 @@ function drawCornersView(page) {
   ctx.clip();
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  drawRotatedSource(ctx, page.previewCanvas, page.rotation, g, g, imgW, imgH);
+  drawRotatedSource(ctx, page.source, page.rotation, g, g, imgW, imgH);
 
   const pts = page.corners.map((c) => ({ x: g + c.x * imgW, y: g + c.y * imgH }));
 
@@ -452,7 +504,7 @@ function drawCornersView(page) {
   }
 
   for (let i = 0; i < 4; i++) {
-    const active = dragState?.type === "corner" && dragState.index === i;
+    const active = heldCorner() === i;
     const r = (active ? 12 : 9.5) * dpr;
     ctx.beginPath();
     ctx.arc(pts[i].x, pts[i].y, r, 0, Math.PI * 2);
@@ -463,9 +515,26 @@ function drawCornersView(page) {
     ctx.stroke();
   }
 
-  if (dragState?.type === "corner") {
-    drawLoupe(page, page.corners[dragState.index], colors.accent);
+  if (heldCorner() >= 0) drawLoupe(page, page.corners[heldCorner()], colors.accent);
+}
+
+function heldCorner() {
+  if (dragState) return dragState.type === "corner" ? dragState.index : -1;
+  return keyCorner;
+}
+
+async function showCorners(page) {
+  if (!page.source) {
+    try {
+      const source = await createImageBitmap(page.preview);
+      if (page.source || !pages.includes(page) || !openIds.includes(page.id)) source.close();
+      else page.source = source;
+    } catch {
+      showMsg("error", "Couldn't show this page. Try adding it again.");
+      return;
+    }
   }
+  if (page.source && activePage() === page && getViewMode() === "corners") drawCornersView(page);
 }
 
 function drawLoupe(page, normPt, accent) {
@@ -488,7 +557,7 @@ function drawLoupe(page, normPt, accent) {
 
   const px = normPt.x * imgW;
   const py = normPt.y * imgH;
-  drawRotatedSource(ctx, page.previewCanvas, page.rotation, lx - px * zoom, ly - py * zoom, imgW * zoom, imgH * zoom);
+  drawRotatedSource(ctx, page.source, page.rotation, lx - px * zoom, ly - py * zoom, imgW * zoom, imgH * zoom);
 
   ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
   ctx.lineWidth = 2.5 * dpr;
@@ -530,73 +599,103 @@ function drawPreviewCanvas(source) {
   ctx.drawImage(source, g, g, imgW, imgH);
 }
 
-async function runWorkerPreview(page, mode, strength) {
-  let reply = await worker.run({
-    action: "renderPreview",
-    pageId: page.id,
-    corners: page.corners,
-    rotation: page.rotation,
-    aspect: page.aspect,
-    mode,
-    strength,
-    maxSide: 1000,
-  });
-  if (!reply.ok && reply.error === "missingCache") {
-    const rgba = rgbaFromCanvas(page.previewCanvas);
-    await worker.run(
-      { action: "registerPreview", pageId: page.id, rgba, width: page.previewW, height: page.previewH, detect: false },
-      [rgba.buffer],
-    );
-    reply = await worker.run({
-      action: "renderPreview",
-      pageId: page.id,
-      corners: page.corners,
-      rotation: page.rotation,
-      aspect: page.aspect,
-      mode,
-      strength,
-      maxSide: 1000,
-    });
-  }
-  return reply;
+function shownRender(page) {
+  return comparing ? page.original : page.render;
 }
 
-async function refreshStage() {
+function shownKey(page) {
+  return settingsKey(page, comparing ? "original" : page.mode);
+}
+
+function nextRender() {
+  if (busy) return null;
+  const page = activePage();
+  if (page && getViewMode() === "preview" && shownRender(page)?.key !== shownKey(page)) {
+    return { page, compare: comparing, mode: comparing ? "original" : page.mode, key: shownKey(page), shape: shapeKey(page) };
+  }
+  const stale = pages.find((p) => p.thumbKey !== settingsKey(p));
+  return stale ? { page: stale, thumb: true, mode: stale.mode, key: settingsKey(stale) } : null;
+}
+
+function finishRender(job, reply) {
+  const { page } = job;
+  if (!pages.includes(page)) return;
+  if (job.thumb) {
+    page.thumbKey = job.key;
+    if (reply?.ok) setThumb(page, reply.thumb);
+    return;
+  }
+  const canvas = reply?.ok ? canvasFromRgba(reply.rgba, reply.width, reply.height) : null;
+  if (openIds.includes(page.id)) page[job.compare ? "original" : "render"] = { key: job.key, canvas };
+  const current =
+    page === activePage() &&
+    getViewMode() === "preview" &&
+    job.compare === comparing &&
+    (comparing || job.mode === page.mode) &&
+    job.shape === shapeKey(page);
+  if (!current) return;
+  if (canvas) drawPreviewCanvas(canvas);
+  else showMsg("error", "Couldn't update the preview. Try reloading the page.");
+}
+
+async function pumpRenders() {
+  if (rendering) return;
+  rendering = true;
+  const run = renderRun;
+  try {
+    for (let job = nextRender(); job; job = nextRender()) {
+      const { page } = job;
+      const reply = await worker
+        .run({
+          action: job.thumb ? "renderThumb" : "renderPreview",
+          pageId: page.id,
+          preview: page.preview,
+          previewWidth: page.previewW,
+          previewHeight: page.previewH,
+          corners: page.corners,
+          rotation: page.rotation,
+          aspect: page.aspect,
+          mode: job.mode,
+          strength: page.strength,
+          maxSide: RENDER_SIDE,
+        })
+        .catch(() => null);
+      if (run !== renderRun) return;
+      finishRender(job, reply);
+    }
+  } finally {
+    if (run === renderRun) rendering = false;
+  }
+}
+
+function refreshStage() {
   const page = activePage();
   if (!page) return;
   if (getViewMode() === "corners") {
-    drawCornersView(page);
-    return;
+    if (page.source) drawCornersView(page);
+    else showCorners(page);
+  } else {
+    const shown = shownRender(page);
+    if (shown?.canvas && shown.key === shownKey(page)) drawPreviewCanvas(shown.canvas);
   }
+  pumpRenders();
+}
 
-  const showMode = comparing ? "original" : page.mode;
-  const key = pageSettingsKey(page, showMode, page.strength);
-  const cached = comparing ? page.compareCanvas : page.enhancedCanvas;
-  const cachedKey = comparing ? page.compareKey : page.enhancedKey;
-  if (cached && cachedKey === key) {
-    drawPreviewCanvas(cached);
-    return;
-  }
+function moveCorners(page, next) {
+  if (!isConvexQuad(next)) return;
+  page.corners = next;
+  resetResult();
+  resetCornersBtn.disabled = isDefaultCorners(next);
+  syncStripItem(page);
+  syncCornerKeys(page);
+  drawCornersView(page);
+}
 
-  const token = ++previewToken;
-  try {
-    const reply = await runWorkerPreview(page, showMode, page.strength);
-    if (!reply.ok || token !== previewToken || activePage() !== page) return;
-    const outCanvas = canvasFromRgba(reply.rgba, reply.width, reply.height);
-    if (comparing) {
-      page.compareCanvas = outCanvas;
-      page.compareKey = key;
-    } else {
-      page.enhancedCanvas = outCanvas;
-      page.enhancedKey = key;
-      updateThumb(page, outCanvas);
-    }
-    if (getViewMode() === "preview") drawPreviewCanvas(outCanvas);
-  } catch {
-    if (token === previewToken && activePage() === page) {
-      showMsg("error", "Couldn't update the preview. Try refreshing the page.");
-    }
-  }
+function syncCornerKeys(page) {
+  cornerBtns.forEach((btn, i) => {
+    const { x, y } = page.corners[i];
+    btn.textContent = `${CORNER_NAMES[i]} corner, ${Math.round(x * 100)}% across, ${Math.round(y * 100)}% down`;
+  });
 }
 
 function pointerNorm(e) {
@@ -649,7 +748,7 @@ function hitTestCorners(e, page) {
 stageCanvas.addEventListener("pointerdown", (e) => {
   if (busy || getViewMode() !== "corners") return;
   const page = activePage();
-  if (!page) return;
+  if (!page?.source) return;
   const hit = hitTestCorners(e, page);
   if (!hit) return;
   e.preventDefault();
@@ -661,7 +760,7 @@ stageCanvas.addEventListener("pointerdown", (e) => {
 stageCanvas.addEventListener("pointermove", (e) => {
   if (!dragState || e.pointerId !== dragState.pointerId) return;
   const page = activePage();
-  if (!page) return;
+  if (!page?.source) return;
   e.preventDefault();
   const pt = pointerNorm(e);
   const next = cloneCorners(page.corners);
@@ -683,33 +782,38 @@ stageCanvas.addEventListener("pointermove", (e) => {
     };
   }
 
-  if (isConvexQuad(next)) {
-    page.corners = next;
-    page.enhancedKey = "";
-    page.compareKey = "";
-    resetResult();
-    resetCornersBtn.disabled = isDefaultCorners(page.corners);
-    drawCornersView(page);
-  }
+  moveCorners(page, next);
 });
 
 function endCornerDrag(e) {
-  if (!dragState || (e && e.pointerId !== dragState.pointerId)) return;
-  const page = activePage();
+  if (!dragState || e.pointerId !== dragState.pointerId) return;
   dragState = null;
-  if (page && getViewMode() === "corners") {
-    drawCornersView(page);
-    runWorkerPreview(page, page.mode, page.strength)
-      .then((reply) => {
-        if (!reply.ok || !pages.includes(page)) return;
-        const c = canvasFromRgba(reply.rgba, reply.width, reply.height);
-        page.enhancedCanvas = c;
-        page.enhancedKey = pageSettingsKey(page);
-        updateThumb(page, c);
-      })
-      .catch(() => {});
-  }
+  refreshStage();
 }
+
+cornerBtns.forEach((btn, i) => {
+  btn.addEventListener("focus", () => {
+    keyCorner = i;
+    refreshStage();
+  });
+  btn.addEventListener("blur", () => {
+    keyCorner = -1;
+    refreshStage();
+  });
+  btn.addEventListener("keydown", (e) => {
+    const page = activePage();
+    const step = ARROWS[e.key];
+    if (!step || !page?.source || busy) return;
+    e.preventDefault();
+    const size = e.shiftKey ? 10 : 1;
+    const next = cloneCorners(page.corners);
+    next[i] = {
+      x: Math.min(1, Math.max(0, next[i].x + (step[0] * size) / drawRect.imgCssW)),
+      y: Math.min(1, Math.max(0, next[i].y + (step[1] * size) / drawRect.imgCssH)),
+    };
+    moveCorners(page, next);
+  });
+});
 
 stageCanvas.addEventListener("pointerup", endCornerDrag);
 stageCanvas.addEventListener("pointercancel", endCornerDrag);
@@ -743,18 +847,17 @@ unlockForm.addEventListener("submit", (e) => {
 unlockSkipBtn.addEventListener("click", () => finishUnlock(null));
 
 async function openPdfWithPrompt(file) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const bytes = new Uint8Array(await guard(file.arrayBuffer()));
   let password = "";
   let wrong = false;
   while (true) {
     try {
-      const doc = await openPdf(bytes, password);
-      return { doc, bytes };
+      return await guard(openPdf(bytes, password));
     } catch (err) {
       if (err?.code === "needsPassword" || err?.code === "wrongPassword") {
         wrong = err.code === "wrongPassword";
         const entered = await askPdfPassword(file.name, wrong);
-        if (entered === null) return { skippedPassword: true };
+        if (entered === null) return null;
         password = entered;
         continue;
       }
@@ -763,112 +866,105 @@ async function openPdfWithPrompt(file) {
   }
 }
 
-async function importPdfFile(file, added) {
-  showMsg("info", `Opening ${file.name}…`, true);
-  const opened = await openPdfWithPrompt(file);
-  if (opened.skippedPassword) return { skipped: true };
-  const { doc } = opened;
-  const shared = { doc, name: file.name, refCount: 0 };
-  const total = doc.numPages;
-
-  for (let p = 1; p <= total; p++) {
-    showMsg("info", `Loading ${file.name} (page ${p} of ${total})…`, true);
-    const pdfPage = await doc.getPage(p);
-    const baseVp = pdfPage.getViewport({ scale: 1 });
-    const scale = Math.min(2, PDF_PREVIEW_MAX / Math.max(baseVp.width, baseVp.height));
-    const vp = pdfPage.getViewport({ scale });
-    const canvas = await drawPdfPage(pdfPage, vp);
-    pdfPage.cleanup?.();
-
-    const pageId = nextPageId++;
-    const rgba = rgbaFromCanvas(canvas);
-    const reply = await worker.run(
-      { action: "registerPreview", pageId, rgba, width: canvas.width, height: canvas.height, detect: true },
-      [rgba.buffer],
-    );
-    const corners = reply.ok && reply.corners ? reply.corners : fullCorners();
-    const detected = Boolean(reply.ok && reply.detected);
-    const fullVp = pdfPage.getViewport({ scale: PDF_EXPORT_DPI / 72 });
-    const capped = capSize(Math.round(fullVp.width), Math.round(fullVp.height));
-
-    shared.refCount++;
-    const page = {
-      id: pageId,
-      kind: "pdf",
-      file: null,
-      pdfDoc: shared,
-      pdfPageNum: p,
-      name: total > 1 ? `${file.name} · p. ${p}` : file.name,
-      baseName: file.name,
-      previewCanvas: canvas,
-      previewW: canvas.width,
-      previewH: canvas.height,
-      fullW: capped.width,
-      fullH: capped.height,
-      scaled: capped.capped,
-      corners: cloneCorners(corners),
-      autoCorners: cloneCorners(corners),
-      detected,
-      rotation: 0,
-      aspect: "auto",
-      mode: "color",
-      strength: 50,
-      thumbUrl: await makeThumbUrl(canvas),
-      enhancedCanvas: null,
-      enhancedKey: "",
-      compareCanvas: null,
-      compareKey: "",
-    };
-    pages.push(page);
-    added.push(page);
-  }
-  if (shared.refCount === 0) doc.loadingTask.destroy().catch(() => {});
-  return { skipped: false };
-}
-
-async function importImageFile(file, added) {
-  const pageId = nextPageId++;
-  const reply = await worker.run(
-    { action: "prepareImage", pageId, file, previewMax: 1100 },
-    [],
-    (progress) => showMsg("info", progress, true),
-  );
-  if (!reply.ok) throw new Error(reply.error || "decode");
-
-  const canvas = canvasFromRgba(reply.previewRgba, reply.width, reply.height);
-  const corners = reply.corners || fullCorners();
+function addPage(added, pageId, reply, details) {
   const page = {
     id: pageId,
-    kind: "image",
-    file,
+    file: null,
     pdfDoc: null,
     pdfPageNum: 0,
-    name: file.name,
-    baseName: file.name,
-    previewCanvas: canvas,
+    preview: reply.preview,
     previewW: reply.width,
     previewH: reply.height,
-    fullW: reply.fullWidth,
-    fullH: reply.fullHeight,
-    scaled: Boolean(reply.scaled),
-    corners: cloneCorners(corners),
-    autoCorners: cloneCorners(corners),
-    detected: Boolean(reply.detected),
+    corners: cloneCorners(reply.corners),
+    autoCorners: cloneCorners(reply.found),
+    detected: reply.detected,
     rotation: 0,
     aspect: "auto",
-    mode: "color",
-    strength: 50,
-    thumbUrl: await makeThumbUrl(canvas),
-    enhancedCanvas: null,
-    enhancedKey: "",
-    compareCanvas: null,
-    compareKey: "",
+    ...START_LOOK,
+    thumbUrl: URL.createObjectURL(reply.thumb),
+    source: null,
+    render: null,
+    original: null,
+    ...details,
   };
+  page.thumbKey = settingsKey(page);
   pages.push(page);
   added.push(page);
 }
 
-async function addFiles(fileList) {
+async function importPdfFile(file, added) {
+  showMsg("info", `Opening ${file.name}…`, true);
+  const doc = await openPdfWithPrompt(file);
+  if (!doc) return;
+  const shared = { doc, file, refCount: 0 };
+  const total = doc.numPages;
+  try {
+    for (let p = 1; p <= total; p++) {
+      if (pages.length >= MAX_PAGES) throw new PageLimit();
+      showMsg("info", `Loading ${file.name} (page ${p} of ${total})…`, true);
+      const pdfPage = await guard(doc.getPage(p));
+      const base = pdfPage.getViewport({ scale: 1 });
+      const scale = Math.min(2, PREVIEW_SIDE / Math.max(base.width, base.height));
+      const canvas = await guard(drawPdfPage(pdfPage, pdfPage.getViewport({ scale })));
+      pdfPage.cleanup?.();
+      const { width, height } = canvas;
+      const rgba = rgbaFromCanvas(canvas);
+      canvas.width = canvas.height = 0;
+      const pageId = nextPageId++;
+      const reply = await guard(
+        worker.run({ action: "preparePdfPage", pageId, rgba, width, height, look: START_LOOK }, [rgba.buffer]),
+      );
+      if (!reply.ok) throw new Error(reply.error);
+      shared.refCount++;
+      addPage(added, pageId, reply, {
+        pdfDoc: shared,
+        pdfPageNum: p,
+        name: total > 1 ? `${file.name} · p. ${p}` : file.name,
+        baseName: file.name,
+      });
+    }
+  } finally {
+    if (!shared.refCount) doc.loadingTask.destroy().catch(() => {});
+  }
+}
+
+async function importImageFile(file, added) {
+  const pageId = nextPageId++;
+  const reply = await guard(
+    worker.run({ action: "prepareImage", pageId, file, previewMax: PREVIEW_SIDE, look: START_LOOK }, [], (progress) =>
+      showMsg("info", progress, true),
+    ),
+  );
+  if (!reply.ok) throw new Error(reply.error);
+  addPage(added, pageId, reply, { file, name: file.name, baseName: file.name });
+}
+
+function openFailure(err) {
+  if (err?.code === "engine") return "Couldn't load the PDF reader. Check your connection and try again.";
+  if (err?.code === "damaged") return "This PDF can't be read. It may be damaged.";
+  return DECODE_ERRORS[err?.message] || "Couldn't open this file. It may be damaged, moved or too large for this device.";
+}
+
+function failureNote(failures) {
+  if (failures.length === 1) return `${failures[0].name}: ${failures[0].reason}`;
+  const names = failures.slice(0, 3).map((f) => f.name);
+  const more = failures.length - names.length;
+  return `Couldn't open ${failures.length} files: ${names.join(", ")}${more ? ` and ${more} more` : ""}.`;
+}
+
+async function importFile(file, label, added) {
+  if (looksLikePdf(await guard(file.slice(0, 1024).arrayBuffer()))) {
+    await importPdfFile(file, added);
+    return true;
+  }
+  const { kind } = await guard(sniffFile(file));
+  if (!IMAGE_KINDS.has(kind) && !(kind === null && /^image\/bmp$/i.test(file.type))) return false;
+  showMsg("info", `${label}…`, true);
+  await importImageFile(file, added);
+  return true;
+}
+
+async function addFiles(files) {
   if (busy) return;
   if (typeof OffscreenCanvas === "undefined" || typeof createImageBitmap === "undefined") {
     showMsg("error", OLD_BROWSER);
@@ -876,62 +972,46 @@ async function addFiles(fileList) {
   }
   resetResult();
   hideMsg();
-  lockUi(true, false);
+  stopping = false;
+  lockUi(true, loadStopBtn);
 
   const added = [];
-  let unsupported = 0;
   const failures = [];
+  let unsupported = 0;
+  let full = false;
 
-  try {
-    for (let i = 0; i < fileList.length; i++) {
-      const file = fileList[i];
-      if (await looksLikePdf(file)) {
-        try {
-          await importPdfFile(file, added);
-        } catch (err) {
-          const code = err?.code;
-          failures.push(
-            code === "engine"
-              ? "Couldn't load the PDF reader. Check your connection and try again."
-              : `Couldn't read ${file.name}. It may be damaged.`,
-          );
-        }
-        continue;
-      }
-
-      const info = await sniffFile(file);
-      const isBmp = !info.kind && /^image\/bmp$/i.test(file.type || "");
-      if (!IMAGE_KINDS.has(info.kind) && !isBmp) {
-        unsupported++;
-        continue;
-      }
-
-      showMsg("info", fileList.length > 1 ? `Preparing ${file.name} (${i + 1} of ${fileList.length})…` : `Preparing ${file.name}…`, true);
-      try {
-        await importImageFile(file, added);
-      } catch (err) {
-        const msg = DECODE_ERRORS[err.message] || `Couldn't read ${file.name}.`;
-        failures.push(`${file.name}: ${msg}`);
-      }
+  for (const [i, file] of files.entries()) {
+    if (stopping || full) break;
+    try {
+      if (pages.length >= MAX_PAGES) throw new PageLimit();
+      const label = files.length > 1 ? `Preparing ${file.name} (${i + 1} of ${files.length})` : `Preparing ${file.name}`;
+      if (!(await importFile(file, label, added))) unsupported++;
+    } catch (err) {
+      if (err instanceof PageLimit) full = true;
+      else if (!stopping) failures.push({ name: file.name, reason: openFailure(err) });
     }
-  } finally {
-    lockUi(false);
   }
 
+  stopRun = null;
   hideMsg();
   if (added.length) {
+    activeId = added[0].id;
     renderStrip();
-    selectPage(added[0].id);
-  } else {
-    syncPageControls();
   }
+  lockUi(false);
+  if (added.length) selectPage(activeId);
+  else syncPageControls();
 
   const notes = [];
-  if (unsupported) {
-    notes.push(`Skipped ${unsupported} unsupported file${unsupported > 1 ? "s" : ""}. Choose JPG, PNG, WebP, HEIC, AVIF or PDF files.`);
+  if (stopping) notes.push(added.length ? `Stopped. Kept the ${plural(added.length, "page")} already loaded.` : "Stopped.");
+  if (full) notes.push(`The scanner holds up to ${MAX_PAGES} pages, so the rest were left out.`);
+  const cropped = added.filter((p) => !isDefaultCorners(p.corners)).length;
+  if (cropped && added.length > 1) {
+    notes.push(`Cropped ${cropped} of ${added.length} pages to the paper's edges. They have a crop mark, and Full image undoes it.`);
   }
-  if (failures.length) notes.push(failures[0]);
-  if (notes.length) showMsg(added.length ? "info" : "error", notes.join(" "));
+  if (unsupported) notes.push(`Skipped ${plural(unsupported, "unsupported file")}. Choose JPG, PNG, WebP, HEIC, AVIF or PDF files.`);
+  if (failures.length) notes.push(failureNote(failures));
+  if (notes.length) showMsg(failures.length || (unsupported && !added.length) ? "error" : "info", notes.join(" "));
 }
 
 function rotateActive(steps) {
@@ -940,8 +1020,6 @@ function rotateActive(steps) {
   page.rotation = (((page.rotation + steps * 90) % 360) + 360) % 360;
   page.corners = rotateCorners(page.corners, steps);
   page.autoCorners = rotateCorners(page.autoCorners, steps);
-  page.enhancedKey = "";
-  page.compareKey = "";
   resetResult();
   syncPageControls();
   refreshStage();
@@ -951,7 +1029,6 @@ function updateActiveMode(mode) {
   const page = activePage();
   if (!page || busy) return;
   page.mode = mode;
-  page.enhancedKey = "";
   resetResult();
   if (getViewMode() === "corners") setViewMode("preview");
   syncPageControls();
@@ -964,75 +1041,9 @@ function updateActiveStrength(val) {
   page.strength = val;
   strengthVal.textContent = `${val}%`;
   strengthReset.disabled = val === 50;
-  page.enhancedKey = "";
   resetResult();
   if (getViewMode() === "corners") setViewMode("preview");
   refreshStage();
-}
-
-function buildPdfBlob(renderedPages, pageSetting, marginPt) {
-  const pdf = createPdf();
-  const catalogId = pdf.reserve();
-  const pagesId = pdf.reserve();
-  const infoId = pdf.reserve();
-  const pageIds = [];
-  const num = (n) => n.toFixed(2);
-
-  for (const item of renderedPages) {
-    const imageId = pdf.reserve();
-    const contentId = pdf.reserve();
-    const pageId = pdf.reserve();
-
-    let dict;
-    if (item.pdfKind === "bw1") {
-      dict = `/Type /XObject /Subtype /Image /Width ${item.width} /Height ${item.height} /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /FlateDecode`;
-    } else if (item.pdfKind === "grayJpeg") {
-      dict = `/Type /XObject /Subtype /Image /Width ${item.width} /Height ${item.height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode`;
-    } else {
-      dict = `/Type /XObject /Subtype /Image /Width ${item.width} /Height ${item.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`;
-    }
-    pdf.object(imageId, dict, item.bytes);
-
-    let pw;
-    let ph;
-    let x;
-    let y;
-    let w;
-    let h;
-    if (pageSetting === "fit") {
-      const iw = item.width * 0.75;
-      const ih = item.height * 0.75;
-      pw = iw + marginPt * 2;
-      ph = ih + marginPt * 2;
-      x = marginPt;
-      y = marginPt;
-      w = iw;
-      h = ih;
-    } else {
-      [pw, ph] = PDF_PAGES[pageSetting];
-      if (item.width > item.height) [pw, ph] = [ph, pw];
-      const availW = pw - marginPt * 2;
-      const availH = ph - marginPt * 2;
-      const scale = Math.min(availW / item.width, availH / item.height);
-      w = item.width * scale;
-      h = item.height * scale;
-      x = (pw - w) / 2;
-      y = (ph - h) / 2;
-    }
-
-    const content = new TextEncoder().encode(`q ${num(w)} 0 0 ${num(h)} ${num(x)} ${num(y)} cm /Im0 Do Q`);
-    pdf.object(contentId, "", content);
-    pdf.object(
-      pageId,
-      `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${num(pw)} ${num(ph)}] /Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`,
-    );
-    pageIds.push(pageId);
-  }
-
-  pdf.object(pagesId, `<< /Type /Pages /Count ${pageIds.length} /Kids [${pageIds.map((p) => p + " 0 R").join(" ")}] >>`);
-  pdf.object(catalogId, `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
-  pdf.object(infoId, "<< /Producer (Quick Utility Tools) >>");
-  return pdf.finish(catalogId, infoId);
 }
 
 async function renderPdfPageFull(page) {
@@ -1052,7 +1063,7 @@ async function renderPdfPageFull(page) {
   const width = canvas.width;
   const height = canvas.height;
   canvas.width = canvas.height = 0;
-  return { rgba, width, height, scaled };
+  return { rgba, width, height, scaled, ptPerPx: 1 / scale };
 }
 
 async function runExport() {
@@ -1060,7 +1071,7 @@ async function runExport() {
   resetResult();
   hideMsg();
   stopping = false;
-  lockUi(true, true);
+  lockUi(true, stopBtn);
 
   const format = getExportFormat();
   const quality = Number(qualityRange.value);
@@ -1068,72 +1079,46 @@ async function runExport() {
   const pdfMargin = Number(pdfMarginSelect.value);
   const rendered = [];
   let anyScaled = false;
+  let savedSize = 0;
 
   try {
-    for (let i = 0; i < pages.length; i++) {
-      if (stopping) break;
-      const page = pages[i];
+    for (const [i, page] of pages.entries()) {
       showMsg("info", pages.length > 1 ? `Cleaning page ${i + 1} of ${pages.length}…` : "Cleaning scan…", true);
-      let reply;
-      if (page.kind === "pdf") {
-        const full = await renderPdfPageFull(page);
+      const job = {
+        action: "processPage",
+        file: page.file,
+        corners: page.corners,
+        rotation: page.rotation,
+        aspect: page.aspect,
+        mode: page.mode,
+        strength: page.strength,
+        format,
+        quality,
+      };
+      let ptPerPx = PX_TO_PT;
+      if (page.pdfDoc) {
+        const full = await guard(renderPdfPageFull(page));
         if (full.scaled) anyScaled = true;
-        if (stopping) break;
-        reply = await worker.run(
-          {
-            action: "processPage",
-            rgba: full.rgba,
-            width: full.width,
-            height: full.height,
-            corners: page.corners,
-            rotation: page.rotation,
-            aspect: page.aspect,
-            mode: page.mode,
-            strength: page.strength,
-            format,
-            quality,
-          },
-          [full.rgba.buffer],
-        );
-      } else {
-        reply = await worker.run(
-          {
-            action: "processPage",
-            file: page.file,
-            corners: page.corners,
-            rotation: page.rotation,
-            aspect: page.aspect,
-            mode: page.mode,
-            strength: page.strength,
-            format,
-            quality,
-          },
-          [],
-          (progress) => showMsg("info", progress, true),
-        );
+        ptPerPx = full.ptPerPx;
+        Object.assign(job, { rgba: full.rgba, width: full.width, height: full.height });
       }
-      if (stopping) break;
-      if (!reply.ok) {
-        throw new Error(DECODE_ERRORS[reply.error] || `Couldn't process page ${i + 1}.`);
-      }
-      if (reply.scaled || page.scaled) anyScaled = true;
-      rendered.push({ ...reply, page });
-    }
-
-    if (stopping || !rendered.length) {
-      hideMsg();
-      if (stopping) showMsg("info", "Stopped before saving.");
-      return;
+      const reply = await guard(
+        worker.run(job, job.rgba ? [job.rgba.buffer] : [], (progress) => showMsg("info", progress, true)),
+      );
+      if (!reply.ok) throw new Error(DECODE_ERRORS[reply.error] || `Couldn't process page ${i + 1}.`);
+      if (reply.scaled) anyScaled = true;
+      rendered.push({ ...reply, page, ptPerPx });
     }
 
     hideMsg();
     if (format === "pdf") {
-      const blob = buildPdfBlob(rendered, pdfPageSize, pdfMargin);
+      const blob = buildScanPdf(rendered, pdfPageSize, pdfMargin);
       const url = trackUrl(URL.createObjectURL(blob));
       const outName = downloadName(pages[0].baseName, "_scanned", "pdf");
       resultTitle.textContent = "PDF scan ready";
       statPages.textContent = String(rendered.length);
-      statSize.textContent = formatBytes(blob.size);
+      savedSize = blob.size;
+      statSize.textContent = formatBytes(savedSize);
       statFormat.textContent = "PDF";
       downloadBtn.href = url;
       downloadBtn.download = outName;
@@ -1145,11 +1130,9 @@ async function runExport() {
       const ext = format;
       const pad = String(rendered.length).length;
       const stem = pages[0].baseName.replace(/\.[^./]+$/, "");
-      let totalSize = 0;
-
       outputFiles = rendered.map((item, i) => {
         const blob = new Blob([item.bytes], { type: item.type });
-        totalSize += blob.size;
+        savedSize += blob.size;
         const name =
           rendered.length === 1
             ? downloadName(item.page.baseName, "_scanned", ext)
@@ -1159,7 +1142,7 @@ async function runExport() {
 
       resultTitle.textContent = rendered.length === 1 ? "Scan ready" : `${rendered.length} scans ready`;
       statPages.textContent = String(rendered.length);
-      statSize.textContent = formatBytes(totalSize);
+      statSize.textContent = formatBytes(savedSize);
       statFormat.textContent = ext.toUpperCase();
 
       if (outputFiles.length === 1) {
@@ -1205,17 +1188,20 @@ async function runExport() {
       }
     }
 
-    if (anyScaled) {
-      resultNote.textContent = "One or more pages were over about 16.7 megapixels and were scaled down to fit the browser limit.";
-      resultNote.hidden = false;
-    }
+    const notes = [];
+    if (pages.some((p) => p.pdfDoc)) notes.push("PDF pages are saved as pictures, so their text can't be selected or searched.");
+    const before = [...new Set(pages.map((p) => p.file || p.pdfDoc.file))].reduce((sum, file) => sum + file.size, 0);
+    if (savedSize > before) notes.push(`This is bigger than what you added (${formatBytes(before)} to ${formatBytes(savedSize)}).`);
+    if (anyScaled) notes.push("One or more pages were over about 16.7 megapixels and were scaled down to fit the browser limit.");
+    resultNote.textContent = notes.join(" ");
+    resultNote.hidden = !notes.length;
     result.hidden = false;
     result.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (err) {
-    if (!stopping) {
-      showMsg("error", err?.message || "Couldn't finish saving the scan. Try again with fewer pages.");
-    }
+    if (stopping) showMsg("info", "Stopped before saving.");
+    else showMsg("error", err?.message || "Couldn't finish saving the scan. Try again with fewer pages.");
   } finally {
+    stopRun = null;
     lockUi(false);
     syncExportControls();
   }
@@ -1225,7 +1211,7 @@ bindDropzone(dz, fileInput, addFiles);
 bindWorkspaceDrop(panel, addFiles, () => !busy);
 
 addBtn.addEventListener("click", () => fileInput.click());
-cameraBtn.addEventListener("click", () => cameraInput.click());
+for (const btn of [cameraBtn, cameraStartBtn]) btn.addEventListener("click", () => cameraInput.click());
 cameraInput.addEventListener("change", () => {
   if (cameraInput.files.length) addFiles([...cameraInput.files]);
   cameraInput.value = "";
@@ -1233,15 +1219,15 @@ cameraInput.addEventListener("change", () => {
 
 clearBtn.addEventListener("click", () => {
   if (busy) return;
-  for (const p of pages) {
-    if (p.thumbUrl) URL.revokeObjectURL(p.thumbUrl);
-    releasePdfRef(p.pdfDoc);
-  }
+  for (const p of pages) freePage(p);
   pages = [];
   activeId = null;
+  openIds = [];
+  renderRun++;
+  rendering = false;
+  worker.close();
   resetResult();
   hideMsg();
-  worker.run({ action: "clearCache" }).catch(() => {});
   renderStrip();
   syncPageControls();
 });
@@ -1316,8 +1302,6 @@ autoCornersBtn.addEventListener("click", () => {
   const page = activePage();
   if (!page || !page.detected || busy) return;
   page.corners = cloneCorners(page.autoCorners);
-  page.enhancedKey = "";
-  page.compareKey = "";
   resetResult();
   syncPageControls();
   refreshStage();
@@ -1327,8 +1311,6 @@ resetCornersBtn.addEventListener("click", () => {
   const page = activePage();
   if (!page || busy) return;
   page.corners = fullCorners();
-  page.enhancedKey = "";
-  page.compareKey = "";
   resetResult();
   syncPageControls();
   refreshStage();
@@ -1353,8 +1335,6 @@ aspectSelect.addEventListener("change", () => {
   const page = activePage();
   if (!page || busy) return;
   page.aspect = aspectSelect.value;
-  page.enhancedKey = "";
-  page.compareKey = "";
   resetResult();
   if (getViewMode() === "corners") setViewMode("preview");
   refreshStage();
@@ -1367,12 +1347,11 @@ applyAllBtn.addEventListener("click", () => {
     if (p === cur) continue;
     p.mode = cur.mode;
     p.strength = cur.strength;
-    p.aspect = cur.aspect;
-    p.enhancedKey = "";
   }
   resetResult();
   syncExportControls();
-  showMsg("info", `Applied "${modeName(cur.mode)}" look to all ${pages.length} pages.`);
+  pumpRenders();
+  showMsg("info", `Applied the ${modeName(cur.mode)} look to all ${pages.length} pages.`);
 });
 
 function modeName(mode) {
@@ -1399,13 +1378,7 @@ qualityRange.addEventListener("input", () => {
 
 exportBtn.addEventListener("click", runExport);
 
-stopBtn.addEventListener("click", () => {
-  if (!busy) return;
-  stopping = true;
-  stopBtn.disabled = true;
-  worker.cancel();
-  showMsg("info", "Stopping…", true);
-});
+for (const btn of [stopBtn, loadStopBtn]) btn.addEventListener("click", stopWork);
 
 new ResizeObserver(() => {
   if (!stage.hidden && activePage()) refreshStage();

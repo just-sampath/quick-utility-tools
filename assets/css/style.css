@@ -2507,6 +2507,9 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 }
 
 .ds-thumb-num {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   font-size: 0.78em;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -2561,6 +2564,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 }
 
 .ds-canvas-wrap {
+  position: relative;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -2575,10 +2579,21 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 .ds-canvas {
   display: block;
   max-width: 100%;
-  touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   border-radius: 3px;
+}
+
+.ds-canvas[data-view="corners"] {
+  touch-action: none;
+}
+
+.ds-camera-start {
+  display: flex;
+}
+
+.ds-camera-start .btn {
+  flex: 1;
 }
 
 .ds-apply-row {

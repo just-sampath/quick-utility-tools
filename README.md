@@ -164,11 +164,13 @@ Crops, rotates, straightens and flips one image at a time, entirely on a canvas.
 
 Flattens tilted photos of paper, removes uneven lighting and shadows, and cleans up scanned PDF pages, one page or many at a time.
 
-- Accepts JPG, PNG, WebP, HEIC, AVIF, GIF and BMP photos as well as existing PDFs (asking for a password if a PDF is locked). On touch devices, **Take photo** opens the camera directly.
-- Detects page corners automatically on load and lets you drag the four corners or edges with a live zoom loupe, rotate pages in 90 degree steps, reorder or remove pages, and snap the output shape to Auto, A4, US Letter or ID card.
-- **Scan look** offers **Clean color** (removes shadows and paper tint while keeping colored ink, stamps and photos), **Grayscale**, **Black & white** (local adaptive thresholding for sharp text) and **Original**, with a strength slider, a **Hold to compare** toggle, and **Apply look to all pages** for batches.
+- Accepts JPG, PNG, WebP, HEIC, AVIF, GIF and BMP photos as well as existing PDFs (asking for a password if a PDF is locked), up to 200 pages at a time. On touch devices, **Take photo** opens the camera directly, also for the first page. Files that can't be opened are named and the rest still load.
+- Crops photos to the paper when its edges are clear, and marks the cropped pages. Photos and screenshots that are already flat stay whole, and so do PDF pages, which can still be cropped with **Auto-detect**.
+- Drag the four corners or edges with a live zoom loupe, or press Tab and move a corner with the arrow keys (Shift for bigger steps). Rotate pages in 90 degree steps, and reorder or remove them.
+- **Page shape** Auto works out the paper's real proportions from the tilt in the photo, or pick A4, US Letter or ID card.
+- **Scan look** offers **Clean color** (removes shadows and paper tint while keeping colored ink, stamps, solid blocks and photos), **Grayscale**, **Black & white** (local adaptive thresholding for sharp text) and **Original**, with a strength slider, a **Hold to compare** toggle, and **Apply look to all pages** for batches (the look and strength only, not the page shape).
 - Saves as one multi-page **PDF** (A4, US Letter or Fit to scan, with optional margin; Black & white pages are packed as compact 1-bit Flate images), or as **JPG** or **PNG** images (with a ZIP download for multiple pages).
-- Geometry, corner detection and image cleanup run in a Web Worker with no uploads. Photos over about 16.7 megapixels are scaled down, existing PDF pages are rendered at about 200 DPI using pdf.js, and photo metadata is stripped on save.
+- Geometry, corner detection and image cleanup run in a Web Worker with no uploads. Photos over about 16.7 megapixels are scaled down, and photo metadata is stripped on save. Existing PDF pages are drawn at about 200 DPI using pdf.js and saved as pictures, so their text can't be selected afterwards. The page says so, and says when the scan is bigger than the files you added.
 
 ### Image Metadata Viewer and Remover
 
@@ -239,7 +241,7 @@ tools/image-size-reducer/      tool page, UI script and compress worker
 tools/image-target-size/       tool page, UI script and target size worker
 tools/image-converter/         tool page, UI script and convert worker
 tools/image-crop-rotate/       tool page and UI script (canvas only, no worker)
-tools/document-scanner/        tool page, UI script, scan worker and geometry/cleanup engine
+tools/document-scanner/        tool page, UI script, scan worker, geometry/cleanup engine and PDF builder
 tools/image-metadata/          tool page, UI script and metadata parser (no worker)
 tools/extract-text/            tool page, UI script, OCR loader, Tesseract, photo mode and PDF text layer workers
 tools/extract-text/models/     PaddleOCR detection and recognition models (ONNX) used by photo mode
