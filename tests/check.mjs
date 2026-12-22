@@ -1145,5 +1145,127 @@ await section("ZIP from files on disk", async () => {
   check("ZIP from blobs keeps the data", new TextDecoder().decode(zip.subarray(35, 40)) === "hello");
 });
 
+await section("Document Scanner engine", async () => {
+  const {
+    fullCorners,
+    rotateCorners,
+    isConvexQuad,
+    orderCorners,
+    estimateOutputSize,
+    warpRgba,
+    detectCorners,
+    enhanceScan,
+    pack1Bit,
+  } = await importModule("tools/document-scanner/scan-engine.js");
+
+  const start = [
+    { x: 0.12, y: 0.18 },
+    { x: 0.86, y: 0.14 },
+    { x: 0.9, y: 0.84 },
+    { x: 0.1, y: 0.88 },
+  ];
+  const fullTurn = rotateCorners(start, 4);
+  check(
+    "rotating corners 4 times returns to start",
+    fullTurn.every((p, i) => Math.abs(p.x - start[i].x) < 1e-9 && Math.abs(p.y - start[i].y) < 1e-9),
+  );
+  check("convex quad passes and bow-tie fails", isConvexQuad(start) && !isConvexQuad([start[0], start[2], start[1], start[3]]));
+  const ordered = orderCorners([start[2], start[0], start[3], start[1]]);
+  check("orderCorners restores TL, TR, BR, BL order", ordered[0].x === 0.12 && ordered[1].x === 0.86 && ordered[2].x === 0.9 && ordered[3].x === 0.1);
+
+  const a4 = estimateOutputSize(fullCorners(), 1000, 1400, "a4");
+  const idLand = estimateOutputSize(fullCorners(), 1200, 700, "id");
+  check("estimateOutputSize matches A4 portrait and ID card landscape ratios", Math.abs(a4.width / a4.height - 210 / 297) < 0.01 && Math.abs(idLand.width / idLand.height - 85.6 / 53.98) < 0.01);
+
+  const sw = 200;
+  const sh = 240;
+  const docScene = new Uint8ClampedArray(sw * sh * 4);
+  const poly = [
+    { x: 34, y: 28 },
+    { x: 168, y: 40 },
+    { x: 176, y: 206 },
+    { x: 24, y: 196 },
+  ];
+  const insidePoly = (x, y) => {
+    for (let i = 0; i < 4; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % 4];
+      if ((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) < 0) return false;
+    }
+    return true;
+  };
+  for (let y = 0; y < sh; y++) {
+    for (let x = 0; x < sw; x++) {
+      const i = (y * sw + x) * 4;
+      const inDoc = insidePoly(x, y);
+      const shade = inDoc ? 236 : 36;
+      docScene[i] = shade;
+      docScene[i + 1] = shade;
+      docScene[i + 2] = shade;
+      docScene[i + 3] = 255;
+    }
+  }
+  const det = detectCorners(docScene, sw, sh);
+  const maxErr = det.detected
+    ? Math.max(...det.corners.map((c, idx) => Math.hypot(c.x * (sw - 1) - poly[idx].x, c.y * (sh - 1) - poly[idx].y)))
+    : Infinity;
+  check("detectCorners locates a tilted white page on a dark desk", det.detected && maxErr < 10, `detected=${det.detected} maxErr=${maxErr.toFixed(1)}`);
+
+  const blank = new Uint8ClampedArray(120 * 120 * 4).fill(240);
+  check("detectCorners falls back cleanly on a uniform image", !detectCorners(blank, 120, 120).detected);
+
+  const warped = warpRgba(docScene, sw, sh, det.corners, 120, 160, 0);
+  const mid = ((80 * 120) + 60) * 4;
+  check("warpRgba unwraps the detected page cleanly", warped[mid] > 210 && warped[mid + 1] > 210 && warped[mid + 2] > 210);
+
+  const ew = 160;
+  const eh = 120;
+  const shadowed = new Uint8ClampedArray(ew * eh * 4);
+  for (let y = 0; y < eh; y++) {
+    for (let x = 0; x < ew; x++) {
+      const i = (y * ew + x) * 4;
+      const bg = x < 80 ? 130 : 235;
+      const isText = y >= 50 && y <= 55 && x >= 20 && x <= 140;
+      const isBlueStamp = y >= 82 && y <= 96 && x >= 100 && x <= 125;
+      if (isText) {
+        shadowed[i] = Math.round(bg * 0.18);
+        shadowed[i + 1] = Math.round(bg * 0.18);
+        shadowed[i + 2] = Math.round(bg * 0.18);
+      } else if (isBlueStamp) {
+        shadowed[i] = 25;
+        shadowed[i + 1] = 65;
+        shadowed[i + 2] = 215;
+      } else {
+        shadowed[i] = bg;
+        shadowed[i + 1] = Math.round(bg * 0.96);
+        shadowed[i + 2] = Math.round(bg * 0.85);
+      }
+      shadowed[i + 3] = 255;
+    }
+  }
+  const px = (buf, x, y) => {
+    const o = (y * ew + x) * 4;
+    return [buf[o], buf[o + 1], buf[o + 2]];
+  };
+  const cleanColor = enhanceScan(shadowed, ew, eh, { mode: "color", strength: 50 });
+  const cleanGray = enhanceScan(shadowed, ew, eh, { mode: "gray", strength: 50 });
+  const cleanBw = enhanceScan(shadowed, ew, eh, { mode: "bw", strength: 50 });
+  const leftPaper = px(cleanColor, 20, 20);
+  const darkInk = px(cleanColor, 40, 52);
+  const stamp = px(cleanColor, 112, 88);
+  check("Clean color lifts shadowed paper to white while keeping ink dark and blue stamps blue", leftPaper[0] > 235 && leftPaper[2] > 230 && darkInk[0] < 90 && stamp[2] - stamp[0] > 90, JSON.stringify({ leftPaper, darkInk, stamp }));
+  check("Grayscale removes shadow gradient and outputs neutral gray", px(cleanGray, 20, 20)[0] > 235 && px(cleanGray, 40, 52)[0] < 80 && px(cleanGray, 112, 88)[0] === px(cleanGray, 112, 88)[2]);
+  check("Black & white outputs crisp binary black text on white paper", px(cleanBw, 20, 20)[0] === 255 && px(cleanBw, 40, 52)[0] === 0 && px(cleanBw, 120, 52)[0] === 0);
+
+  const bitTest = new Uint8ClampedArray(10 * 2 * 4);
+  for (let i = 0; i < 20; i++) {
+    const v = i % 2 === 0 ? 255 : 0;
+    bitTest[i * 4] = bitTest[i * 4 + 1] = bitTest[i * 4 + 2] = v;
+    bitTest[i * 4 + 3] = 255;
+  }
+  const packed = pack1Bit(bitTest, 10, 2);
+  check("pack1Bit packs 10px rows MSB-first into 2 bytes per row", packed.length === 4 && packed[0] === 0xaa && packed[1] === 0x80 && packed[2] === 0xaa && packed[3] === 0x80, JSON.stringify([...packed]));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;
