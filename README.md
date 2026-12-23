@@ -30,7 +30,7 @@ Locks a PDF with a password using AES-256 encryption. The content is not re-rend
 Makes PDFs smaller while keeping text selectable and any password protection in place.
 
 - **Lossless** only rewrites the file structure (object streams, recompressed Flate data).
-- **Balanced** (quality 75, longest side 2000 px) and **Smallest** (quality 55, 1300 px) also recompress images and scale down larger JPEG images. **Custom** unlocks the same controls: image quality (1 to 100%) and a size limit, either a percentage of the original or a longest side in pixels. Editing any value switches to Custom, and images are never enlarged. Resolution (DPI), format and background aren't offered because PDF images have no fixed DPI until placed on a page, and the output stays a PDF. The images go out through qpdf's JSON interface, get resized in a worker with MozJPEG, and are written back with qpdf.
+- **Balanced** (quality 75, longest side 2000 px) and **Smallest** (quality 55, 1300 px) also recompress images and scale down larger ones. Pictures stored without quality loss are turned into JPEG when that makes them smaller, and only **Lossless** leaves them alone. **Custom** unlocks the same controls: image quality (1 to 100%) and a size limit, either a percentage of the original or a longest side in pixels. Editing any value switches to Custom, and images are never enlarged. Resolution (DPI), format and background aren't offered because PDF images have no fixed DPI until placed on a page, and the output stays a PDF. The images go out through qpdf's JSON interface, get resized in a worker with MozJPEG, and are written back with qpdf.
 - Uses the same qpdf engine as the password remover, plus MozJPEG when images need resizing.
 
 ### PDF to Exact Size
@@ -58,7 +58,7 @@ Saves PDF pages as JPG or PNG images.
 Saves the pictures stored in a PDF at their original quality. Pages are not redrawn. To get a picture of a whole page, including text and drawings, use PDF to Images.
 
 - A JPEG is copied byte for byte, including its color profile and metadata, even when Flate compression is wrapped around it. A picture stored as ordinary pixels (gray or RGB, including a palette) is saved as a PNG, without being resized. A transparent mask on that kind of picture is kept. A JPEG that also has transparent edges is still saved as the original JPEG, and the card says the edges aren't in the file.
-- The same picture used on several pages is one file, and the card lists those pages. A picture named in the file but never drawn is left out.
+- The same picture used on several pages is one file, and the card lists those pages. A picture named in the file but never drawn is left out. Pictures in stamps, form buttons and fill patterns are found too.
 - Fax, JBIG2, JPEG 2000 and pictures drawn inside the page content are counted and skipped. Color profiles are kept inside a JPG and are not copied into the PNG.
 - Password-protected PDFs ask for the password first. The saved pictures are not protected.
 - Uses the same qpdf engine as the other PDF tools, fetched from jsDelivr the first time you open a file.
@@ -81,8 +81,9 @@ Combines PDFs, splits one into several files, or extracts pages into a new PDF. 
 
 - **Merge** joins two or more PDFs in the order listed. The arrows reorder them.
 - **Split** cuts one PDF into a file per page, a file per N pages, or a file per page range (for example `1-3,4-6,7-z`). Several files are delivered as one ZIP.
-- **Extract** copies the pages you list (for example `1-3,5,8-z`, where `z` is the last page) into a new PDF. Ranges are checked against the page count first.
-- A PDF that needs a password to open asks for it in its own row. The output is not password protected.
+- **Extract** copies the pages you list (for example `1-3,5,8-z`, where `z` is the last page) into a new PDF. `3-` runs to the last page and `5-2` puts those pages in reverse order. Ranges are checked against the page count first.
+- A PDF that needs a password to open asks for it in its own row. The output is not password protected, and the page says so.
+- Bookmarks, attached files and the document title are not carried over. The page says that too, and says when the new files are larger than the original.
 - Uses the same qpdf engine as the other PDF tools (`--empty --pages`), fetched from jsDelivr the first time you run a job.
 
 ### PDF Form Filler
@@ -147,7 +148,7 @@ Combines images into one PDF, one image per page. No PDF library is loaded: the 
 - Takes JPG, PNG, WebP and HEIC, plus GIF, BMP and AVIF where the browser can open them. HEIC opens natively where the browser supports it (Safari) and through libheif elsewhere. The arrows set the page order.
 - **Page size** is each image's own size, A4, A3, A5, US Letter or US Legal. **Orientation** (for fixed page sizes) is Auto, which turns the page sideways for wide images, or always portrait or always landscape. The image is scaled to fit. **Margin** is none, small (¼ inch) or large (½ inch).
 - The list shows a small preview of each image, so the order is easy to check.
-- Baseline and progressive RGB or grayscale JPGs are embedded byte for byte, so their quality doesn't change. Other images, including JPGs that need rotating from their EXIF orientation, are drawn on a canvas and stored losslessly (Flate, with a soft mask for transparency). The PDF can then be larger than the originals, and the result says so.
+- Baseline and progressive RGB or grayscale JPGs are embedded without re-encoding, so their quality doesn't change. Their photo details (EXIF, GPS, comments) are cut out first. Other images, including JPGs that need rotating from their EXIF orientation, are drawn on a canvas and stored losslessly (Flate, with a soft mask for transparency). The PDF can then be larger than the originals, and the result says so.
 - Images larger than about 16.7 megapixels are scaled down and flagged.
 
 ### WhatsApp Chat to PDF

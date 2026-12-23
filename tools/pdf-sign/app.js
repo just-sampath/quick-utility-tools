@@ -6,7 +6,8 @@ import { ENGINE_FAILED, damaged } from "../../core/pdf/messages.js";
 import { DECODE_ERRORS } from "../../core/image/messages.js";
 import { PAD, strokePieces, inkBox, drawInk, inkOps } from "./ink.js";
 import { hasClearPixels, keepPicture, liftInk } from "./paper.js";
-import { stampMatrix, keepOnPage, resizeMark, firstMark, repeatMark, parsePages } from "./placement.js";
+import { parsePageRanges, pagesIn } from "../../core/pdf/page-ranges.js";
+import { stampMatrix, keepOnPage, resizeMark, firstMark, repeatMark } from "./placement.js";
 
 initTheme(document.querySelector(".theme-toggle"));
 
@@ -415,11 +416,11 @@ function addSignature(sig) {
   place(sig);
 }
 
-async function repeat(numbers) {
+async function repeat({ list = [], error }) {
   const mark = selected;
-  const targets = numbers?.filter((n) => n !== mark.page);
-  if (!targets?.length) {
-    $("repeatNote").textContent = `Type page numbers from 1 to ${doc.numPages}, like 2-4, 7.`;
+  const targets = pagesIn(list).filter((n) => n !== mark.page);
+  if (!targets.length) {
+    $("repeatNote").textContent = error || `Type page numbers from 1 to ${doc.numPages}, like 2-4, 7.`;
     return;
   }
   const mine = session;
@@ -507,11 +508,11 @@ $("sizeInput").addEventListener("input", () => {
   const h = (w * selected.h) / selected.w;
   changeMark(selected, keepOnPage({ x: selected.x + (selected.w - w) / 2, y: selected.y + (selected.h - h) / 2, w, h }, current));
 });
-$("repeatBtn").addEventListener("click", () => repeat(parsePages($("repeatInput").value, doc.numPages)));
+$("repeatBtn").addEventListener("click", () => repeat(parsePageRanges($("repeatInput").value, doc.numPages)));
 $("repeatInput").addEventListener("keydown", (e) => {
   if (e.key === "Enter") $("repeatBtn").click();
 });
-$("repeatAllBtn").addEventListener("click", () => repeat(Array.from({ length: doc.numPages }, (_, i) => i + 1)));
+$("repeatAllBtn").addEventListener("click", () => repeat({ list: [[1, doc.numPages]] }));
 $("clearMarksBtn").addEventListener("click", () => {
   for (const mark of marks) mark.el?.remove();
   marks = [];

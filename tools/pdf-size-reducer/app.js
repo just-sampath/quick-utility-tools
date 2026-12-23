@@ -54,18 +54,15 @@ function preset() {
   return document.querySelector('input[name="preset"]:checked').value;
 }
 
-function clamp(input, min, max, fallback) {
-  const n = Math.round(Number(input.value));
-  return Number.isFinite(n) && n >= min ? Math.min(n, max) : fallback;
-}
+const whole = (input, max) => Number.isInteger(input.valueAsNumber) && input.valueAsNumber >= 1 && input.valueAsNumber <= max;
 
 function settings() {
   const unit = unitSelect.value;
-  return {
-    unit,
-    size: unit === "percent" ? clamp(sizeInput, 1, 100, 100) : clamp(sizeInput, 1, 100000, 2000),
-    quality: clamp(qualityInput, 1, 100, 75),
-  };
+  if (!whole(sizeInput, Number(sizeInput.max))) {
+    return { error: unit === "percent" ? "Scale must be a whole number from 1 to 100%." : "Longest side must be a whole number from 1 to 100,000 px.", focus: sizeInput };
+  }
+  if (!whole(qualityInput, 100)) return { error: "Image quality must be a whole number from 1 to 100.", focus: qualityInput };
+  return { unit, size: sizeInput.valueAsNumber, quality: qualityInput.valueAsNumber };
 }
 
 function syncUnit() {
@@ -88,18 +85,26 @@ function syncPreset() {
   imageFields.hidden = lossless;
   for (const el of [unitSelect, sizeInput, qualityInput, qualityRange]) el.disabled = lossless;
   presetHint.textContent = HINTS[p];
+  tool.hideMsg();
   tool.clearResult();
 }
 
 function markCustom() {
   document.querySelector('input[name="preset"][value="custom"]').checked = true;
   presetHint.textContent = HINTS.custom;
+  tool.hideMsg();
   tool.clearResult();
 }
 
 async function compress() {
   tool.clearResult();
-  const r = await tool.run({ preset: preset(), ...settings() }, "Loading the PDF engine…");
+  const chosen = preset() === "lossless" ? {} : settings();
+  if (chosen.error) {
+    tool.showMsg("error", chosen.error);
+    chosen.focus.focus();
+    return;
+  }
+  const r = await tool.run({ preset: preset(), ...chosen }, "Loading the PDF engine…");
   if (!r) return;
   if (r.ok) finish(r.bytes, r.resized);
   else tool.fail(r, damaged("processed"));

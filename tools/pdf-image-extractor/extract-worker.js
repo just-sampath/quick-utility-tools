@@ -1,4 +1,4 @@
-importScripts("../../assets/js/qpdf.js", "../../assets/js/pdf-extract-images.js");
+importScripts("../../assets/js/qpdf.js", "../../assets/js/pdf-json.js", "../../assets/js/pdf-extract-images.js");
 
 self.onmessage = async (e) => {
   const { id, password } = e.data;

@@ -1,16 +1,6 @@
 importScripts("../../assets/js/qpdf.js", "../../assets/js/pdf-json.js");
 
 const KEYS = ["/Title", "/Author", "/Subject", "/Keywords", "/Creator", "/Producer", "/CreationDate", "/ModDate"];
-const REF = /^\d+ \d+ R$/;
-const PDF_DOC = new Map([..."˘ˇˆ˙˝˛˚˜"].map((ch, i) => [0x18 + i, ch]).concat([..."•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž"].map((ch, i) => [0x80 + i, ch]), [[0xa0, "€"]]));
-
-function decodeText(raw) {
-  if (typeof raw !== "string") return "";
-  if (raw.startsWith("u:")) return raw.slice(2);
-  if (raw.startsWith("b:")) return raw.slice(2).replace(/../g, (h) => PDF_DOC.get(parseInt(h, 16)) || String.fromCharCode(parseInt(h, 16)));
-  return "";
-}
-
 function withPassword(password, args) {
   return password ? ["--password=" + password, ...args] : args;
 }
@@ -27,11 +17,11 @@ function exported(q, file, password) {
 
 function describe(objects) {
   const trailer = (objects.trailer && objects.trailer.value) || {};
-  const rootKey = typeof trailer["/Root"] === "string" && REF.test(trailer["/Root"]) ? "obj:" + trailer["/Root"] : null;
+  const rootKey = typeof trailer["/Root"] === "string" && PDF_REF.test(trailer["/Root"]) ? "obj:" + trailer["/Root"] : null;
   const catalog = rootKey && objects[rootKey] && objects[rootKey].value;
   const infoRaw = trailer["/Info"];
   let info = null;
-  if (typeof infoRaw === "string" && REF.test(infoRaw)) {
+  if (typeof infoRaw === "string" && PDF_REF.test(infoRaw)) {
     const o = objects["obj:" + infoRaw];
     if (o && o.value && typeof o.value === "object" && !Array.isArray(o.value)) info = o.value;
   } else if (infoRaw && typeof infoRaw === "object" && !Array.isArray(infoRaw)) {
@@ -42,7 +32,7 @@ function describe(objects) {
 
 function dropXmp(objects) {
   const isXmp = (v) => {
-    const dict = typeof v === "string" && REF.test(v) && objects["obj:" + v]?.stream?.dict;
+    const dict = typeof v === "string" && PDF_REF.test(v) && objects["obj:" + v]?.stream?.dict;
     return Boolean(dict) && (dict["/Type"] === "/Metadata" || dict["/Subtype"] === "/XML");
   };
   const clean = (value) => {
@@ -87,7 +77,7 @@ function landed(q, info, strip, password) {
   if (strip && dropXmp(objects).length) return false;
   if (!info) return !saved.info;
   const keys = strip ? new Set([...KEYS, ...Object.keys(saved.info || {})]) : KEYS;
-  return !!saved.info && [...keys].every((k) => decodeText(saved.info[k]) === decodeText(info[k]));
+  return !!saved.info && [...keys].every((k) => pdfText(saved.info[k]) === pdfText(info[k]));
 }
 
 function unpack(q, password) {
@@ -122,7 +112,7 @@ self.onmessage = async (e) => {
 
     if (op === "read") {
       const fields = {};
-      for (const k of KEYS) fields[k] = info ? decodeText(info[k]) : "";
+      for (const k of KEYS) fields[k] = info ? pdfText(info[k]) : "";
       qpdfClearJob(q);
       self.postMessage({ id, ok: true, fields, hasInfo: !!info, hasXmp: dropXmp(r.objects).length > 0 });
       return;

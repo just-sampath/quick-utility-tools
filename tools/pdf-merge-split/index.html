@@ -19,6 +19,7 @@
   <link rel="modulepreload" href="../../assets/js/zip.js">
   <link rel="modulepreload" href="../../core/pdf/files.js">
   <link rel="modulepreload" href="../../core/pdf/messages.js">
+  <link rel="modulepreload" href="../../core/pdf/page-ranges.js">
   <link rel="stylesheet" href="../../assets/css/style.css">
 </head>
 <body data-category="pdf">
@@ -103,13 +104,14 @@
 
         <div class="field" id="rangeField" hidden>
           <label class="field-label" for="rangeInput" id="rangeLabel">Pages to extract</label>
-          <input type="text" class="input" id="rangeInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="1-3,5,8-z">
+          <input type="text" class="input" id="rangeInput" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="1-3, 5, 8-z">
         </div>
 
         <p class="hint" id="modeHint"></p>
         <details class="info-disclosure">
           <summary>Details &amp; limits</summary>
           <p>Text stays selectable and embedded images keep their original quality. Split and Extract work on the first PDF while keeping any extra files ready for Merge. Multiple output files download together as a ZIP.</p>
+          <p>Bookmarks, attached files, the document title and any password aren't carried over, so add a password again afterwards if you need one.</p>
         </details>
 
         <div class="actions">
@@ -129,6 +131,7 @@
           <span>Pages: <strong id="statPages"></strong></span>
           <span>Size: <strong id="statSize"></strong></span>
         </div>
+        <p class="hint" id="resultNote" hidden></p>
         <a class="btn btn-primary" id="downloadBtn" download>Download PDF</a>
       </div>
     </div>

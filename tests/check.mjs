@@ -2693,7 +2693,7 @@ function fakePage(html) {
   const VOID = new Set(["input", "link", "meta", "img", "br", "path"]);
   const matches = (el, part) => {
     const [, tag, rest] = part.match(/^([a-z0-9]*)(.*)$/i);
-    if (tag && el.tag !== tag) return false;
+    if ((tag && el.tag !== tag) || (rest.endsWith(":checked") && !el.checked)) return false;
     return [...rest.matchAll(/\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/g)].every(([, cls, name, value]) =>
       cls ? el.className.split(" ").includes(cls) : name in el.attrs && (value === undefined || el.attrs[name] === value),
     );
@@ -3250,6 +3250,155 @@ await section("Details shared by every page", async () => {
   check("a thumbnail in the JPG header is listed", readMetadata(withThumb).groups.some((g) => g.id === "thumbnail"));
   check("and removed, with the header kept", clean.removed.join() === "thumbnail" && Buffer.from(clean.bytes).equals(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...header, 0, 0, ...jpg.subarray(2)])), clean.removed?.join());
   check("a plain JPG header is left alone", stripMetadata(clean.bytes).changed === false);
+});
+
+const onePage = (page, ...more) => rawPdf(["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] ${page} >>`, ...more]);
+const grayPicture = { dict: "/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray", data: "abcd" };
+
+function pngSamples(bytes) {
+  const png = Buffer.from(bytes);
+  const data = [];
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) {
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT") data.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  }
+  return [...zlib.inflateSync(Buffer.concat(data)).subarray(1)];
+}
+
+await section("PDF Image Extractor on unusual PDFs", async () => {
+  const worker = loadWorker("tools/pdf-image-extractor/extract-worker.js", await cachedEngine());
+  const extract = (bytes) => worker.run({ bytes: buf(bytes), password: "" });
+  const colors = (first) => [...first, 0x60, 0x70, 0x50, 0x40, 0x7a, 0x7a, 0x7a, 0x30, 0x60, 0x50];
+  const palettes = {
+    "a byte the PDF text code gives another meaning": [0x60, 0x60, 0x60, 0x70, 0x50, 0x40, 0x7a, 0x7a, 0x7a, 0x84, 0x60, 0x50],
+    "a byte that stands for € in PDF text": [0x60, 0x60, 0x60, 0x70, 0x50, 0x40, 0x7a, 0x7a, 0x7a, 0xa0, 0x60, 0x50],
+    "control bytes": [0, 0, 0, 10, 20, 30, 200, 100, 50, 255, 255, 255],
+    "the start of UTF-16 text": colors([0xfe, 0xff]),
+    "the start of reversed UTF-16 text": colors([0xff, 0xfe]),
+    "brackets and backslashes after the start of UTF-16 text": [0xfe, 0xff, 0x28, 0x29, 0x5c, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47],
+    "the start of UTF-8 text": [0xef, 0xbb, 0xbf, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49],
+  };
+  for (const [name, palette] of Object.entries(palettes)) {
+    for (const apart of [false, true]) {
+      const hex = `<${Buffer.from(palette).toString("hex")}>`;
+      const r = await extract(onePage("/Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >>", { data: "/Im0 Do" }, { dict: `/Type /XObject /Subtype /Image /Width 4 /Height 1 /BitsPerComponent 8 /ColorSpace [/Indexed /DeviceRGB 3 ${apart ? "6 0 R" : hex}]`, data: "\0\x01\x02\x03" }, ...(apart ? [hex] : [])));
+      const got = r.images?.[0] && pngSamples(r.images[0].bytes).join();
+      check(`a palette with ${name} keeps its colors${apart ? " when stored apart" : ""}`, got === palette.join(), got || JSON.stringify(r.skipped));
+    }
+  }
+
+  const xobjects = "/XObject << /Im0 5 0 R >>";
+  const stamp = (flags) => onePage("/Annots [6 0 R]", "null", grayPicture, `<< /Type /Annot /Subtype /Stamp /Rect [0 0 9 9] /F ${flags} /AP << /N 7 0 R >> >>`, { dict: `/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources << ${xobjects} >>`, data: "/Im0 Do" });
+  const found = async (bytes) => (await extract(bytes)).images.map((i) => `${i.width}x${i.height} on ${i.pages}`).join();
+  check("a picture in a stamp is found", (await found(stamp(4))) === "2x2 on 1", await found(stamp(4)));
+  check("a picture in a hidden stamp isn't", (await found(stamp(2))) === "");
+  check("a picture in a button's current look is found", (await found(onePage("/Annots [6 0 R]", "null", grayPicture, "<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /AS /On /AP << /N << /On 7 0 R /Off 8 0 R >> >> >>", { dict: `/Subtype /Form /BBox [0 0 9 9] /Resources << ${xobjects} >>`, data: "/Im0 Do" }, { dict: "/Subtype /Form /BBox [0 0 9 9]", data: "" }))) === "2x2 on 1");
+  check("a picture in a fill pattern is found", (await found(onePage("/Contents 4 0 R /Resources << /Pattern << /P0 6 0 R >> >>", { data: "/Pattern cs /P0 scn 0 0 200 200 re f" }, grayPicture, { dict: `/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 /Resources << ${xobjects} >>`, data: "/Im0 Do" }))) === "2x2 on 1");
+  check("a drawing command split over two content streams is found", (await found(onePage(`/Contents [4 0 R 6 0 R] /Resources << ${xobjects} >>`, { data: "q /Im0" }, grayPicture, { data: "Do Q" }))) === "2x2 on 1");
+  check("a picture that is never drawn is still left out", (await found(onePage(`/Contents 4 0 R /Resources << ${xobjects} >>`, { data: "q Q" }, grayPicture))) === "");
+
+  const depth = 26;
+  const nested = Array.from({ length: depth }, (_, i) => ({ dict: `/Subtype /Form /BBox [0 0 9 9] /Resources << /XObject << /F0 ${i + 1 < depth ? i + 7 : 5} 0 R >> >>`, data: "/F0 Do /F0 Do" }));
+  const started = performance.now();
+  const deep = await found(onePage("/Contents 4 0 R /Resources << /XObject << /F0 6 0 R >> >>", { data: "/F0 Do" }, grayPicture, ...nested));
+  check("groups nested 26 deep are read once each", deep === "2x2 on 1" && performance.now() - started < 5000, `${deep} in ${Math.round(performance.now() - started)} ms`);
+});
+
+await section("Signed PDFs", async () => {
+  const engine = await cachedEngine();
+  const filler = loadWorker("tools/pdf-form-filler/form-worker.js", engine);
+  Object.assign(filler.ctx, { atob, btoa });
+  const signer = loadWorker("tools/pdf-sign/sign-worker.js", engine);
+  Object.assign(signer.ctx, { atob, btoa });
+  const seal = "<< /Type /Sig /Filter /Adobe.PPKLite /ByteRange [0 10 20 30] /Contents <00> >>";
+  const make = (listed) => formPdf({
+    extra: (pdf) => {
+      const id = pdf.reserve();
+      pdf.object(id, `<< /Type /Annot /Subtype /Widget /FT /Sig /T (sig) /Rect [0 0 0 0] /V ${seal} >>`);
+      return { fields: `${id} 0 R`, annots: listed ? `${id} 0 R` : "" };
+    },
+  });
+  for (const listed of [true, false]) {
+    const read = await filler.run({ op: "read", bytes: buf(await make(listed)), password: "" });
+    const inspected = await signer.run({ op: "inspect", bytes: buf(await make(listed)), password: "" });
+    check(`Form Filler and Sign PDF both notice a signature ${listed ? "on the page" : "that no page lists"}`, read.signed === true && inspected.certified === true, `${read.signed} ${inspected.certified}`);
+  }
+  const plain = await filler.run({ op: "read", bytes: buf(await formPdf()), password: "" });
+  check("a form without a signature gets no warning", plain.ok && plain.signed === false);
+});
+
+await section("Page lists", async () => {
+  const { parsePageRanges, pagesIn } = await importModule("core/pdf/page-ranges.js");
+  const list = (text) => JSON.stringify(parsePageRanges(text, 10).list ?? null);
+  const expected = { "1-3,5": "[[1,3],[5,5]]", "8-z": "[[8,10]]", z: "[[10,10]]", "3-": "[[3,10]]", "-2": "[[1,2]]", "5-2": "[[5,2]]", "1,,3": "[[1,1],[3,3]]", "3 – 5; 1 4": "[[3,5],[1,1],[4,4]]", 0: "null", "2-11": "null", a: "null", "": "null", "-": "null", "1-2-3": "null" };
+  for (const [text, want] of Object.entries(expected)) check(`"${text}" is read as ${want}`, list(text) === want, list(text));
+  check("pages are counted once and in order", pagesIn([[5, 2], [3, 3], [9, 9]]).join() === "2,3,4,5,9");
+  for (const tool of ["pdf-merge-split", "pdf-to-images", "pdf-sign"]) check(`${tool} uses the shared page list`, read(`tools/${tool}/app.js`).includes('from "../../core/pdf/page-ranges.js"'));
+});
+
+await section("PDF Merge, Split & Extract page", async () => {
+  const engine = await cachedEngine();
+  const plain = await samplePdf();
+  const adder = loadWorker("tools/pdf-password-adder/encrypt-worker.js", engine);
+  const locked = new Uint8Array((await adder.run({ bytes: buf(plain), password: "open", ownerPassword: "" })).bytes);
+  await onToolPage("pdf-merge-split", "merge-split-worker.js", async ({ $, choose, pick, press, type, until, download, said, qpdf }) => {
+    const ready = () => until(() => !$("runBtn").disabled);
+    const run = async () => {
+      await press("runBtn");
+      await until(() => !$("result").hidden || said());
+      return $("resultNote").hidden ? "" : $("resultNote").textContent;
+    };
+    choose("mode", "extract");
+    await pick(plain, "plain.pdf");
+    await ready();
+    type($("rangeInput"), "3-");
+    check("Extract takes an open range", (await run()) === "" && inspectPdf(await qpdf(), await download()).pages.length === 1, said());
+    choose("mode", "split");
+    const splitNote = await run();
+    const total = $("statSize").textContent;
+    check("Split says when the files add up to more than the original", /^Together these files are larger than the original/.test(splitNote), `${splitNote} ${total} from ${plain.length}`);
+    await press("clearBtn");
+    choose("mode", "extract");
+    await pick(locked, "locked.pdf");
+    await until(() => !$("fileList").querySelector(".pms-password").hidden);
+    const form = $("fileList").querySelector(".pms-password");
+    form.querySelector("input").value = "open";
+    form.fire("submit");
+    await ready();
+    type($("rangeInput"), "1");
+    const lockedNote = await run();
+    check("a copy of a locked PDF is said to be unlocked, and is", /opens without a password\.$/.test(lockedNote) && inspectPdf(await qpdf(), await download())?.encrypted === false, lockedNote);
+  });
+  const html = read("tools/pdf-merge-split/index.html");
+  check("the page says what isn't carried over", ["Bookmarks", "attached files", "document title", "password"].every((word) => new RegExp(`${word}[^.]*aren't carried over`).test(html)));
+});
+
+await section("PDF Size Reducer page", async () => {
+  const sent = [];
+  await onToolPage("pdf-size-reducer", null, async ({ $, choose, pick, press, type, said }) => {
+    await pick(await samplePdf());
+    choose("preset", "custom");
+    for (const [unit, id, value, message] of [["percent", "sizeInput", "", /Scale must be a whole number from 1 to 100%/], ["percent", "sizeInput", "0", /Scale/], ["percent", "sizeInput", "150", /Scale/], ["pixels", "sizeInput", "", /Longest side must be/], ["pixels", "sizeInput", "12.5", /Longest side/], ["pixels", "qualityInput", "0", /Image quality must be/]]) {
+      type($("unitSelect"), unit, "change");
+      type($("qualityInput"), "75");
+      type($(id), value);
+      await press("compressBtn");
+      check(`"${value}" for the ${unit === "percent" ? "scale" : id === "sizeInput" ? "longest side" : "quality"} is refused, not replaced`, message.test(said()) && !sent.length, said());
+    }
+    type($("sizeInput"), "900");
+    type($("qualityInput"), "60");
+    check("typing again clears the message", said() === "");
+    await press("compressBtn");
+    check("typed settings are used as they are", sent.length === 1 && sent[0].preset === "custom" && sent[0].unit === "pixels" && sent[0].size === 900 && sent[0].quality === 60, JSON.stringify(sent));
+  }, {
+    Worker: class {
+      postMessage({ id, file, ...job }) {
+        sent.push(job);
+        setTimeout(() => this.onmessage({ data: { id, ok: true, bytes: new Uint8Array(9), resized: 0 } }), 0);
+      }
+      terminate() {}
+    },
+  });
+  check("the page says that lossless pictures are converted", /Pictures stored without quality loss[^.]* are turned into JPEG/.test(read("tools/pdf-size-reducer/index.html")));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

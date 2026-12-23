@@ -1,6 +1,5 @@
-importScripts("../../assets/js/qpdf.js");
+importScripts("../../assets/js/qpdf.js", "../../assets/js/pdf-json.js");
 
-const REF = /^\d+ \d+ R$/;
 const MAX_SCRIPT_CHARS = 4000;
 const MAX_SCRIPT_STREAMS = 40;
 const AUTO = new Set(["open", "docscript", "close", "save", "saved", "print", "printed", "pageopen", "pageclose"]);
@@ -11,18 +10,6 @@ const FILE_ACTIONS = new Set(["/GoToR", "/GoToE", "/ImportData"]);
 const RISKY_ACTIONS = new Set(["/JavaScript", "/Launch", "/URI", "/SubmitForm", ...FILE_ACTIONS]);
 const SAFE_ACTIONS = new Set(["/GoTo", "/Named", "/Hide", "/ResetForm", "/SetOCGState", "/Thread", "/Trans", "/GoTo3DView", "/Rendition", "/Sound", "/Movie", "/RichMediaExecute", "/GoToDp"]);
 const MEDIA = new Set(["/RichMedia", "/3D", "/Movie", "/Sound", "/Screen"]);
-
-function decodeText(raw) {
-  if (typeof raw !== "string") return "";
-  if (raw.startsWith("u:")) return raw.slice(2);
-  if (raw.startsWith("b:")) {
-    const hex = raw.slice(2);
-    let s = "";
-    for (let i = 0; i + 1 < hex.length; i += 2) s += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16));
-    return s;
-  }
-  return "";
-}
 
 function decodeBytes(bytes) {
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes.subarray(2));
@@ -54,14 +41,14 @@ function isDict(v) {
 function scan(json) {
   const objects = (json.qpdf && json.qpdf[1]) || {};
   const deref = (v) => {
-    for (let i = 0; i < 20 && typeof v === "string" && REF.test(v); i++) {
+    for (let i = 0; i < 20 && typeof v === "string" && PDF_REF.test(v); i++) {
       const o = objects["obj:" + v];
       if (!o) return null;
       v = o.stream ? o.stream.dict : o.value;
     }
     return v;
   };
-  const textOf = (v) => decodeText(deref(v));
+  const textOf = (v) => pdfText(deref(v));
   const nameOf = (v) => {
     const name = deref(v);
     return typeof name === "string" && name.startsWith("/") ? name : "";
@@ -71,14 +58,14 @@ function scan(json) {
 
   function fileTarget(f) {
     const d = deref(f);
-    if (typeof d === "string") return decodeText(d);
+    if (typeof d === "string") return pdfText(d);
     if (isDict(d)) return textOf(d["/UF"]) || textOf(d["/F"]) || textOf(d["/DOS"]) || textOf(d["/Unix"]);
     return "";
   }
 
   function action(v, trigger, depth = 0) {
     if (depth > 64) return;
-    const ref = typeof v === "string" && REF.test(v) ? v : null;
+    const ref = typeof v === "string" && PDF_REF.test(v) ? v : null;
     const d = deref(v);
     if (Array.isArray(d)) {
       for (const item of d) action(item, trigger, depth + 1);
@@ -92,7 +79,7 @@ function scan(json) {
       if (s === "/JavaScript" || "/JS" in d) {
         rec.kind = "script";
         const js = d["/JS"];
-        const stream = typeof js === "string" && REF.test(js) && objects["obj:" + js] && objects["obj:" + js].stream;
+        const stream = typeof js === "string" && PDF_REF.test(js) && objects["obj:" + js] && objects["obj:" + js].stream;
         if (stream) rec.stream = js;
         else rec.code = textOf(js);
       } else if (s === "/Launch") {
