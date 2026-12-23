@@ -2110,7 +2110,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 .ep-output {
   display: block;
   max-width: min(100%, 340px);
-  max-height: 260px;
+  max-height: 220px;
   border: 1px solid var(--border-strong);
 }
 

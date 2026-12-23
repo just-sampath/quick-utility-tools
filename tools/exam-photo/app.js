@@ -73,7 +73,7 @@ function link({ title, url }) {
 
 function showSources(el, sources) {
   const links = sources.flatMap((s, i) => (i ? [", ", link(s)] : [link(s)]));
-  el.replaceChildren(sources.length > 1 ? "Sources: " : "Source: ", ...links, `. Read on ${RULES_READ}. Check your own notice before you upload, and use Custom if its numbers differ.`);
+  el.replaceChildren(sources.length > 1 ? "Sources: " : "Source: ", ...links, `, read on ${RULES_READ}. If your notice has different numbers, use Custom.`);
 }
 
 function showRule() {
