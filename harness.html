@@ -40,7 +40,7 @@ async function show(n=1,scale=1.3,ask=[]){const bytes=new Uint8Array(await(await
 const go={
  async load(){give(new W.File([await deflateZip([{name:"WhatsApp Chat with Araku weekend 🏞️.txt",text:A},{name:"IMG-20261005-WA0003.jpg",bytes:await pic("Araku",200)},{name:"IMG-20261017-WA0011.jpg",bytes:await pic("Sunset",20,900,1200)},{name:"PTT-20261005-WA0004.opus",text:"x"},{name:"broken.jpg",text:"not a picture"}])],"WhatsApp Chat with Araku weekend 🏞️.zip"));await idle();status()},
  async make(){D().getElementById("makeBtn").click();log("made in "+await idle());status()},
- async pdf(){await show(3)},
+ async pdf(){await show(2,+Q.get('scale')||1.3)},async month(){const r=D().querySelector('input[value=mdy]');r.click();status();D().getElementById('makeBtn').click();await idle();status()},async range(){const i=D().getElementById('fromInput');i.value='2026-10-17';i.dispatchEvent(new W.Event('change'));status();D().getElementById('makeBtn').click();await idle();status()},
  async unclear(){const t=`[03/04/26, 9:30:02\u202fPM] Ravi: \u200eMessages and calls are end-to-end encrypted.\n[03/04/26, 9:31:02\u202fPM] Ravi: hello\n[03/05/26, 9:32:02\u202fPM] Asha: \u200eimage omitted\n[03/06/26, 9:33:02\u202fPM] Asha: ok`;give(new W.File([await deflateZip([{name:"_chat.txt",text:t}])],"WhatsApp Chat - Ravi.zip"));await idle();status()},
  async long(){const C="కఖగఘచజటడణతథదధనపబభమయరలవశషసహళ",V=["","ా","ి","ీ","ు","ూ","ె","ే","ొ","ో","ం"];let s=7;const r=n=>{s=(s*1103515245+12345)&0x7fffffff;return s%n};const w=()=>{let o="";for(let i=0;i<2+r(4);i++){o+=C[r(C.length)];if(!r(5))o+="్"+C[r(C.length)];o+=V[r(V.length)]}return o};const l=[];for(let i=0;i<20000;i++){const d=new Date(Date.UTC(2024,0,1)+i*1800e3).toISOString();const t=[];for(let k=0;k<4+r(12);k++)t.push(w());if(!r(4))t.push("😂");l.push(`${d.slice(8,10)}/${d.slice(5,7)}/${d.slice(0,4)}, ${d.slice(11,16)} - ${["Ravi","Asha"][r(2)]}: ${t.join(" ")}`)}give(new W.File([l.join("\n")],"WhatsApp Chat with Long.txt"));log("read in "+await idle());status()},
  async stop(){D().getElementById("makeBtn").click();await wait(700);D().getElementById("stopBtn").click();await wait(300);status()},
@@ -48,5 +48,6 @@ const go={
 };
 for(const k in go){const b=document.createElement("button");b.textContent=k;b.onclick=()=>go[k]().catch(e=>log("ERR "+(e.stack||e)));document.getElementById("bar").append(b)}
 for(const k of (Q.get("do")||"").split(",").filter(Boolean)){await go[k]().catch(e=>log("ERR "+(e.stack||e)))}
-log("ready");
+if(Q.get("top"))f.contentWindow.scrollTo(0,+Q.get("top"));if(Q.get("only")==="pdf"){f.hidden=true;f.style.display="none";document.getElementById("log").hidden=true;document.getElementById("out").style.display="flex"}
+log("ready");document.title="ready";
 </script>
