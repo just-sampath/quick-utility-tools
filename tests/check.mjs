@@ -185,6 +185,116 @@ await section("Settings lock while a tool works", () => {
   }
 });
 
+await section("Passport photo sheet", async () => {
+  const { PHOTO_SIZES, CUSTOM_LIMITS, headGuide } = await importModule("tools/passport-photo-sheet/sizes.js");
+  const { PAPERS, planSheet, sheetCells, cutLines, pixelSheet, mmToPx, setJpegDpi, buildSheetPdf } = await importModule("tools/passport-photo-sheet/sheet.js");
+  const { fitView, moveView, zoomView, pxPerMm, MAX_ZOOM } = await importModule("tools/passport-photo-sheet/framing.js");
+  const size = (id) => PHOTO_SIZES.find((s) => s.id === id);
+  const near = (a, b, tolerance = 0.001) => Math.abs(a - b) <= tolerance;
+  const extremes = [{ w: CUSTOM_LIMITS.max, h: CUSTOM_LIMITS.max }, { w: CUSTOM_LIMITS.min, h: CUSTOM_LIMITS.min }, { w: CUSTOM_LIMITS.min, h: CUSTOM_LIMITS.max }, { w: CUSTOM_LIMITS.max, h: CUSTOM_LIMITS.min }];
+
+  for (const s of PHOTO_SIZES) {
+    check(`${s.id} names its official page`, s.url.startsWith("https://") && s.source.length > 0);
+    const guide = headGuide(s);
+    if (guide) check(`${s.id} head outline stays inside the photo`, guide.y - guide.h / 2 >= 0 && guide.y + guide.h / 2 <= s.h && guide.w < s.w);
+  }
+  check("Indian passport is 35 x 45 mm", size("in-passport").w === 35 && size("in-passport").h === 45);
+  check("PAN card is 25 x 35 mm", size("in-pan").w === 25 && size("in-pan").h === 35);
+
+  const counts = { "in-passport": [8, 30], "in-pan": [12, 50], us: [2, 15] };
+  for (const [id, [small, a4]] of Object.entries(counts)) {
+    check(`${id} count on 4x6`, planSheet(size(id), PAPERS["4x6"]).count === small, String(planSheet(size(id), PAPERS["4x6"]).count));
+    check(`${id} count on A4`, planSheet(size(id), PAPERS.a4).count === a4, String(planSheet(size(id), PAPERS.a4).count));
+  }
+
+  for (const [name, paper] of Object.entries(PAPERS)) {
+    for (const photo of [...PHOTO_SIZES, ...extremes]) {
+      const label = `${photo.w} x ${photo.h} mm on ${name}`;
+      const plan = planSheet(photo, paper);
+      const cells = sheetCells(plan);
+      const { pageW, pageH } = plan;
+      check(`${label}: at least one copy`, plan.count >= 1 && cells.length === plan.count);
+      check(`${label}: stays inside the margins`, cells.every((c) => c.x >= paper.margin - 1e-6 && c.y >= paper.margin - 1e-6 && c.x + photo.w <= pageW - paper.margin + 1e-6 && c.y + photo.h <= pageH - paper.margin + 1e-6));
+      check(`${label}: room to cut between copies`, cells.every((a, i) => cells.every((b, j) => i === j || Math.abs(a.x - b.x) >= photo.w + paper.gap - 1e-6 || Math.abs(a.y - b.y) >= photo.h + paper.gap - 1e-6)));
+      const clear = (lines, boxes, w, h) => lines.every((l) => boxes.every((c) => l.x + l.w <= c.x + 1e-6 || l.x >= c.x + w - 1e-6 || l.y + l.h <= c.y + 1e-6 || l.y >= c.y + h - 1e-6));
+      check(`${label}: cutting lines stay off the photos`, clear(cutLines(plan), cells, photo.w, photo.h));
+      const px = pixelSheet(plan);
+      check(`${label}: pixel lines stay off the photos`, clear(px.lines, px.cells, px.photo.w, px.photo.h));
+      check(`${label}: pixel photo is true size`, near((px.photo.w / 300) * 25.4, photo.w, 0.05) && near((px.photo.h / 300) * 25.4, photo.h, 0.05));
+      check(`${label}: pixel photos stay whole`, [px, ...px.cells, px.photo].every((o) => Object.values(o).filter((v) => typeof v === "number").every(Number.isInteger)));
+    }
+  }
+  const small = pixelSheet(planSheet(size("in-passport"), PAPERS["4x6"]));
+  check("4x6 at 300 DPI is 1800 x 1200 px", small.pageW === 1800 && small.pageH === 1200, `${small.pageW} x ${small.pageH}`);
+  check("35 mm is 413 px at 300 DPI", mmToPx(35) === 413);
+
+  const { sniffImage } = await importModule("assets/js/codecs.js");
+  const { readMetadata } = await importModule("tools/image-metadata/metadata.js");
+  const plain = setJpegDpi(fixture("exif.jpg"), 300);
+  check("JPG says 300 DPI", sniffImage(plain).dpi === 300);
+  check("JPG drops the old Exif block", !readMetadata(plain).groups.some((g) => g.id === "exif" || g.id === "gps"));
+  const again = setJpegDpi(plain, 600);
+  check("JPG density is replaced, not repeated", sniffImage(again).dpi === 600 && again.length === plain.length);
+  const scan = (b) => b.indexOf(0xda, b.findIndex((v, i) => v === 0xff && b[i + 1] === 0xda));
+  check("JPG picture data is unchanged", Buffer.compare(plain.subarray(scan(plain)), fixture("exif.jpg").subarray(scan(fixture("exif.jpg")))) === 0);
+  let refused = false;
+  try {
+    setJpegDpi(ascii("not a jpeg"), 300);
+  } catch {
+    refused = true;
+  }
+  check("setJpegDpi refuses other files", refused);
+
+  for (const [id, name, box] of [["in-passport", "4x6", "432.000 288.000"], ["us", "a4", "595.276 841.890"]]) {
+    const photo = size(id);
+    const plan = planSheet(photo, PAPERS[name]);
+    const pdf = Buffer.from(await buildSheetPdf(plan, { bytes: plain, width: 40, height: 30 }, cutLines(plan)).arrayBuffer()).toString("latin1");
+    check(`${id} PDF page is ${name}`, pdf.includes(`/MediaBox [0 0 ${box}]`));
+    check(`${id} PDF asks for no scaling`, pdf.includes("/PrintScaling /None"));
+    const placed = [...pdf.matchAll(/q ([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm \/Im0 Do Q/g)].map((m) => m.slice(1).map((v) => (Number(v) * 25.4) / 72));
+    check(`${id} PDF places every copy at true size`, placed.length === plan.count && placed.every(([w, h]) => near(w, photo.w) && near(h, photo.h)));
+    check(`${id} PDF stores the photo once`, pdf.split("/Subtype /Image").length === 2);
+    const start = Number(/startxref\n(\d+)/.exec(pdf)[1]);
+    check(`${id} PDF cross-reference table is where it says`, pdf.startsWith("xref", start));
+  }
+
+  const inside = (view, image, photo) => {
+    const k = pxPerMm(view, image, photo);
+    const c = Math.cos(view.angle);
+    const s = Math.sin(view.angle);
+    return [[-1, -1], [1, -1], [-1, 1], [1, 1]].every(([sx, sy]) => {
+      const dx = (sx * photo.w) / 2;
+      const dy = (sy * photo.h) / 2;
+      const x = view.cx + (dx * c + dy * s) * k;
+      const y = view.cy + (dy * c - dx * s) * k;
+      return x >= -0.01 && y >= -0.01 && x <= image.width + 0.01 && y <= image.height + 0.01;
+    });
+  };
+  for (const image of [{ width: 3000, height: 4000 }, { width: 4000, height: 600 }, { width: 80, height: 90 }]) {
+    for (const photo of [size("in-passport"), size("us")]) {
+      let ok = true;
+      for (const degrees of [0, 7.5, -20, 90, 110, 180, 270]) {
+        for (const zoom of [1, 2.3, MAX_ZOOM]) {
+          const view = fitView({ cx: 1e6, cy: -1e6, zoom, angle: (degrees * Math.PI) / 180 }, image, photo);
+          ok &&= inside(view, image, photo) && inside(moveView(view, image, photo, 30, -30), image, photo) && inside(zoomView(view, image, photo, 1.4, 10, 5), image, photo);
+        }
+      }
+      check(`crop never leaves a ${image.width} x ${image.height} photo (${photo.id})`, ok);
+    }
+  }
+  const image = { width: 3000, height: 4000 };
+  const photo = size("in-passport");
+  const start = { cx: 1500, cy: 2000, zoom: 3, angle: 0 };
+  const moved = moveView(start, image, photo, 2, 0);
+  check("dragging right moves the photo right", near(start.cx - moved.cx, 2 * pxPerMm(start, image, photo)) && moved.cy === start.cy);
+  const turned = moveView({ ...start, angle: Math.PI / 2 }, image, photo, 2, 0);
+  check("dragging follows the finger on a turned photo", near(turned.cx, start.cx) && turned.cy > start.cy);
+  const pinched = zoomView(start, image, photo, 4, 5, -5);
+  const under = (v) => [v.cx + 5 * pxPerMm(v, image, photo), v.cy - 5 * pxPerMm(v, image, photo)];
+  check("zoom keeps the point under the fingers", near(under(start)[0], under(pinched)[0]) && near(under(start)[1], under(pinched)[1]));
+  check("zoom stays in range", fitView({ ...start, zoom: 99 }, image, photo).zoom === MAX_ZOOM && fitView({ ...start, zoom: 0 }, image, photo).zoom === 1);
+});
+
 await section("ZIP writer", async () => {
   const { crc32, makeZip } = await importModule("assets/js/zip.js");
   check("crc32 check value", crc32(ascii("123456789")) === 0xcbf43926);

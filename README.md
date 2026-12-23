@@ -150,6 +150,16 @@ Converts JPG, PNG, WebP, HEIC and AVIF images to JPG, PNG or WebP, one or many a
 - Images larger than about 16.7 megapixels are scaled down to the browser's canvas limit and flagged.
 - Uses the same codecs as the Image Size Reducer, loaded only when needed. The size change is shown for every file, including increases, and a file converted to its own format is flagged as re-encoded.
 
+### Passport Photo Sheet
+
+Crops one photo to a passport size and fills a 4 × 6 inch or A4 sheet with copies at their true printed size.
+
+- Sizes: Indian passport, PAN card form, OCI card, US passport or visa, UK passport and Schengen visa, each with a link to the official page it was read on, plus any size from 15 to 90 mm.
+- Drag, pinch or use the sliders to place the head. Where the official page gives a head size, a dashed outline shows it.
+- Gives a 300 DPI JPG for photo shops and a PDF for printers. Print either at 100%: "Fit to page" changes the size of the photos.
+- Photos sit apart so there is room to cut, with optional light cutting lines just outside each one.
+- It doesn't retouch the photo, change the background or check it against the rules.
+
 ### Image Crop, Rotate and Flip
 
 Crops, rotates, straightens and flips one image at a time, entirely on a canvas. No codec or engine is downloaded.
@@ -240,6 +250,7 @@ tools/images-to-pdf/           tool page, UI script, convert worker and small PD
 tools/image-size-reducer/      tool page, UI script and compress worker
 tools/image-target-size/       tool page, UI script and target size worker
 tools/image-converter/         tool page, UI script and convert worker
+tools/passport-photo-sheet/    tool page, UI script, size list, framing, sheet layout and decode worker
 tools/image-crop-rotate/       tool page and UI script (canvas only, no worker)
 tools/document-scanner/        tool page, UI script, scan worker, geometry/cleanup engine and PDF builder
 tools/image-metadata/          tool page, UI script and metadata parser (no worker)
