@@ -953,6 +953,111 @@ await section("Image metadata", async () => {
   }
 });
 
+await section("Bank Statement to Excel", async () => {
+  const S = await importModule("tools/bank-statement/statement.js");
+  const { buildCsv, buildXlsx } = await importModule("tools/bank-statement/sheet.js");
+  const B = await importModule("tests/bank-statements.mjs");
+  const parse = (made) => S.parseStatement(B.toPages(made.doc, S.pageWords));
+  const paise = (n) => Math.round(n * 100);
+  const same = (acc, rows) => acc.rows.length === rows.length && rows.every((r, i) => {
+    const g = acc.rows[i];
+    return g.date === r.date && (g.debit || 0) === paise(r.debit) && (g.credit || 0) === paise(r.credit) && (g.balance === null || g.balance === paise(r.balance));
+  });
+  const layouts = [
+    ["SBI", "sbi", B.sbi(), "ok"],
+    ["HDFC", "hdfc", B.hdfc(), "ok"],
+    ["ICICI detailed", "icici", B.iciciDetailed(), "partial"],
+    ["ICICI monthly, deposits first", "icici", B.iciciMonthly(), "ok"],
+    ["Axis, text above the row", "axis", B.axis(), "ok"],
+    ["Kotak", "kotak", B.kotak(), "ok"],
+    ["Kotak, newest first", "kotak", B.kotak({ newest: true }), "ok"],
+    ["Kotak, one Dr/Cr column", "kotak", B.kotak({ single: true }), "ok"],
+    ["PNB branch, narration last", "pnb", B.pnbBranch(), "partial"],
+    ["PNB branch, overdrawn", "pnb", B.pnbBranch({ data: B.sampleRows(30, { opening: -300000 }) }), "partial"],
+    ["PNB online, newest first", "pnb", B.pnbOnline(), "partial"],
+  ];
+  for (const [name, bank, made, status] of layouts) {
+    const r = parse(made);
+    const acc = r.accounts[0];
+    check(`${name}: bank and layout are recognised`, r.ok && r.bank?.id === bank && r.known && r.accounts.length === 1, JSON.stringify([r.reason, r.bank?.id, r.known]));
+    if (!acc) continue;
+    check(`${name}: every row, date and figure`, same(acc, made.data.rows), `${acc.rows.length} of ${made.data.rows.length}`);
+    check(`${name}: result is ${status}`, acc.status === status && acc.bad === 0 && acc.checked === acc.rows.length - (status === "partial" ? 1 : 0), `${acc.status} ${acc.checked}`);
+    const last = made.data.rows.findIndex((v) => v.lines.length > 1);
+    const want = bank === "hdfc" ? `UPI-${made.data.rows[last].who}-SAMPLE${last}@OKBANK-TEST0000001-${made.data.rows[last].ref}-PAYMENT FOR ORDER ${last}` : name === "ICICI detailed" ? "UPI/" : made.data.rows[last].lines.slice(0, 2).join(" ");
+    check(`${name}: wrapped description is joined`, acc.rows[last].description.includes(want), acc.rows[last].description);
+  }
+
+  const edit = (index, kind, to) => B.sbi({ tamper: (s, i, k) => (i === index && k === kind ? to : s) });
+  const flagged = (made) => parse(made).accounts[0];
+  const amount = B.sampleRows(40).rows[9];
+  let acc = flagged(edit(9, "debit", B.money(amount.debit + 9)));
+  check("a wrong amount flags that row only", acc.status === "bad" && acc.bad === 1 && acc.rows[9].state === "bad" && acc.rows[9].debit === paise(amount.debit + 9) && acc.rows[9].off === 900, acc.rows[9].note);
+  acc = flagged(edit(9, "balance", "1.00"));
+  check("a wrong balance flags the row and the next one", acc.bad === 2 && acc.rows[9].state === "bad" && acc.rows[10].state === "bad");
+  acc = flagged(edit(9, "debit", ""));
+  check("a missing amount is flagged and left blank", acc.rows[9].state === "bad" && acc.rows[9].debit === null && acc.rows[9].credit === null);
+  acc = flagged(edit(9, "balance", "12,34.5"));
+  check("a figure that can't be read is flagged", acc.rows[9].state === "bad" && acc.rows[9].balance === null);
+  acc = flagged(B.hdfc({ skip: 20 }));
+  check("a missing row is caught by the balance, totals and counts", acc.rows[20].state === "bad" && acc.problems.length === 2, acc.problems.join(" "));
+  acc = flagged(B.hdfc({ skip: 69 }));
+  check("a missing last row is caught by the closing balance", acc.bad === 0 && acc.status === "bad" && acc.problems.some((p) => p.includes("closing balance")));
+
+  const mirrored = B.sbi({ count: 20 });
+  for (const p of mirrored.doc.pages) for (const item of p.items) item.str = { Debit: "Credit", Credit: "Debit" }[item.str] || item.str;
+  acc = flagged(mirrored);
+  check("debits under a Credit heading are flagged, not swapped", acc.bad === 20 && acc.rows[0].credit === paise(mirrored.data.rows[0].debit) && acc.notes.some((n) => n.includes("opposite way")));
+
+  const two = B.sbi({ count: 12 });
+  const second = B.sbi({ account: "00000099988877766", data: B.sampleRows(9, { opening: 900, start: "2026-05-01" }), doc: two.doc });
+  const both = parse(two);
+  check("two accounts are kept apart", both.accounts.length === 2 && both.accounts.every((a) => a.status === "ok") && same(both.accounts[0], two.data.rows) && same(both.accounts[1], second.data.rows)
+    && both.accounts.every((a) => a.rows.every((r, i) => r.description.endsWith(two.data.rows[i].lines.join(" ")))));
+  check("accounts are named by their last digits", S.accountName(both.accounts[1]) === "Account ending 7766");
+
+  const holed = B.sbi({ count: 60 });
+  holed.doc.pages[1].items = [];
+  const gap = parse(holed);
+  check("a page without text is reported and its gap is flagged", gap.emptyPages.join() === "2" && gap.accounts[0].bad === 1 && S.statementNotes(gap)[0].text.includes("Page 2"));
+  check("a scan is reported as a scan", S.parseStatement([{ width: 595, height: 842, words: [] }]).reason === "scan");
+  const letter = { pages: [{ width: 595, height: 842, items: [{ str: "Thank you for your letter about the date, the credit and the balance of it.", x: 50, y: 80, width: 300, size: 9 }] }] };
+  check("a PDF without a transaction table is refused", S.parseStatement(B.toPages(letter, S.pageWords)).reason === "layout");
+
+  const plain = parse(B.plainAmount({ marks: true }));
+  check("an unknown bank is read from its headings, with a note", !plain.known && same(plain.accounts[0], B.sampleRows(20).rows) && S.statementNotes(plain).some((n) => n.tone === "warn"));
+  acc = flagged(B.plainAmount());
+  check("amounts without Dr or Cr follow the balance, except a first row that can't be known", acc.rows[0].state === "bad" && acc.rows[0].debit === null && acc.checked === 19 && acc.notes.length === 1);
+  acc = flagged(B.plainAmount({ marks: true, balance: false }));
+  check("a statement without balances says nothing was checked", acc.status === "unchecked" && acc.checked === 0 && S.verdict(acc).tone === "warn");
+
+  check("dates in every form", ["1 Apr 2026", "01/04/26", "01-04-2026", "01.04.2026", "2026-04-01", "01-APR-2026", "1st April 2026", "Apr 1, 2026", "01Apr2026"].every((d) => S.parseDate(d)?.iso === "2026-04-01"));
+  check("impossible dates are refused", ["31/02/2026", "00/01/2026", "12/13/2026", "45 Apr 2026"].every((d) => S.parseDate(d) === null));
+  const figure = (s) => S.parseMoney(s)?.paise;
+  check("figures", figure("1,25,000.50") === 12500050 && figure("104,936.83") === 10493683 && figure(".00") === 0 && figure("-500.00") === -50000 && figure("(500.00)") === -50000 && figure("500.00-") === -50000 && figure("₹1,000.00") === 100000);
+  check("Dr and Cr marks", S.parseMoney("5,000.00Cr").mark === "cr" && S.parseMoney("5,000.00 (Dr)").mark === "dr" && S.parseMoney("5,000.00 Dr.").mark === "dr");
+  check("broken comma groups are refused", ["12,34.50", "1,23,45.00", "1,,000.00", "12.345"].every((s) => S.parseMoney(s) === null));
+  check("rupee grouping", S.rupees(12345678950) === "12,34,56,789.50" && S.rupees(-99999) === "-999.99" && S.rupees(5) === "0.05");
+
+  const tricky = B.sampleRows(6);
+  tricky.rows.forEach((r, i) => { r.lines = [["=SUM(A1:A9)", "+91 TEST", "-CASHBACK", "@HANDLE", 'A "QUOTED", <b>&amp;</b>', "PLAIN"][i]]; });
+  const risky = parse(B.kotak({ data: tricky }));
+  const zip = Buffer.from(await buildXlsx(risky, "made up.pdf").arrayBuffer());
+  const part = (name) => {
+    const at = zip.indexOf(name);
+    const size = zip.readUInt32LE(at - 30 + 22);
+    return zip.subarray(at + name.length, at + name.length + size).toString("utf8");
+  };
+  const sheet = part("xl/worksheets/sheet1.xml");
+  check("Excel: descriptions are text, never formulas", !/<f[ >]/.test(sheet) && tricky.rows.slice(0, 4).every((r) => sheet.includes(`s="4" t="inlineStr"><is><t xml:space="preserve">${r.lines[0]}</t>`)));
+  check("Excel: markup in a description is escaped", sheet.includes("A &quot;QUOTED&quot;, &lt;b&gt;&amp;amp;&lt;/b&gt;"));
+  check("Excel: dates and amounts are numbers", sheet.includes('<c r="A2" s="2"><v>46113</v></c>') && sheet.includes(`<v>${tricky.rows[0].debit.toFixed(2)}</v>`));
+  check("Excel: a Summary sheet comes last", /name="Transactions".*name="Summary"/.test(part("xl/workbook.xml")));
+  const csv = await buildCsv(risky).text();
+  check("CSV: descriptions that look like formulas are neutralised", ["'=SUM(A1:A9)", "'+91 TEST", "'-CASHBACK", "'@HANDLE", '"A ""QUOTED"", <b>&amp;</b>"'].every((s) => csv.includes(`,${s},`)), csv);
+  check("CSV: dates and figures are plain", csv.includes(`2026-04-01,'=SUM(A1:A9),`) && csv.includes(`,${tricky.rows[0].debit.toFixed(2)},`));
+});
+
 async function cachedEngine() {
   const base = (/QPDF_BASE = "([^"]+)"/.exec(read("assets/js/qpdf.js")) || [])[1];
   const version = (/qpdf-wasm@([^/]+)\//.exec(base) || [])[1];
