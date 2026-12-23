@@ -2,16 +2,12 @@ importScripts("../../assets/js/qpdf.js");
 
 const KEYS = ["/Title", "/Author", "/Subject", "/Keywords", "/Creator", "/Producer", "/CreationDate", "/ModDate"];
 const REF = /^\d+ \d+ R$/;
+const PDF_DOC = new Map([..."˘ˇˆ˙˝˛˚˜"].map((ch, i) => [0x18 + i, ch]).concat([..."•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž"].map((ch, i) => [0x80 + i, ch]), [[0xa0, "€"]]));
 
 function decodeText(raw) {
   if (typeof raw !== "string") return "";
   if (raw.startsWith("u:")) return raw.slice(2);
-  if (raw.startsWith("b:")) {
-    const hex = raw.slice(2);
-    let s = "";
-    for (let i = 0; i + 1 < hex.length; i += 2) s += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16));
-    return s;
-  }
+  if (raw.startsWith("b:")) return raw.slice(2).replace(/../g, (h) => PDF_DOC.get(parseInt(h, 16)) || String.fromCharCode(parseInt(h, 16)));
   return "";
 }
 
@@ -19,12 +15,10 @@ function withPassword(password, args) {
   return password ? ["--password=" + password, ...args] : args;
 }
 
-function exported(q, input, password) {
-  qpdfClearJob(q);
-  q.FS.writeFile("/job/in.pdf", input);
+function exported(q, file, password) {
   const code = qpdfExec(
     q,
-    withPassword(password, ["--json=2", "--json-key=qpdf", "--json-stream-data=none", "/job/in.pdf", "/job/o.json"])
+    withPassword(password, ["--json=2", "--json-key=qpdf", "--json-stream-data=none", file, "/job/o.json"])
   );
   if (code !== 0 && code !== 3) return { code, passwordProblem: qpdfPasswordProblem() };
   const parts = JSON.parse(new TextDecoder().decode(q.FS.readFile("/job/o.json"))).qpdf;
@@ -37,19 +31,17 @@ function describe(objects) {
   const catalog = rootKey && objects[rootKey] && objects[rootKey].value;
   const infoRaw = trailer["/Info"];
   let info = null;
-  let infoKey = null;
   if (typeof infoRaw === "string" && REF.test(infoRaw)) {
-    infoKey = "obj:" + infoRaw;
-    const o = objects[infoKey];
+    const o = objects["obj:" + infoRaw];
     if (o && o.value && typeof o.value === "object" && !Array.isArray(o.value)) info = o.value;
   } else if (infoRaw && typeof infoRaw === "object" && !Array.isArray(infoRaw)) {
     info = infoRaw;
   }
-  return { trailer, rootKey, catalog, info, infoKey };
+  return { trailer, rootKey, catalog, info };
 }
 
-function finish(q, id, code) {
-  if (code !== 0 && code !== 3) {
+function finish(q, id, saved) {
+  if (!saved) {
     qpdfClearJob(q);
     self.postMessage({ id, ok: false, damaged: true });
     return;
@@ -64,12 +56,22 @@ function applyUpdate(q, update, password) {
   return qpdfExec(q, withPassword(password, ["--update-from-json=/job/u.json", "/job/in.pdf", "/job/out.pdf"]));
 }
 
+function landed(q, info, password) {
+  const { objects } = exported(q, "/job/out.pdf", password);
+  if (!objects) return false;
+  const saved = describe(objects);
+  if (!info) return !saved.info && !(saved.catalog && saved.catalog["/Metadata"]);
+  return !!saved.info && KEYS.every((k) => decodeText(saved.info[k]) === decodeText(info[k]));
+}
+
 self.onmessage = async (e) => {
   const { id, op, password, changes } = e.data;
   try {
     const input = await qpdfInput(e.data);
     const q = await loadQpdf();
-    const r = exported(q, input, password);
+    qpdfClearJob(q);
+    q.FS.writeFile("/job/in.pdf", input);
+    const r = exported(q, "/job/in.pdf", password);
     if (!r.objects) {
       qpdfClearJob(q);
       self.postMessage({
@@ -80,7 +82,7 @@ self.onmessage = async (e) => {
       });
       return;
     }
-    const { trailer, rootKey, catalog, info, infoKey } = describe(r.objects);
+    const { trailer, rootKey, catalog, info } = describe(r.objects);
 
     if (op === "read") {
       const fields = {};
@@ -91,6 +93,7 @@ self.onmessage = async (e) => {
     }
 
     const update = {};
+    let next = null;
     if (op === "strip") {
       const t = { ...trailer };
       delete t["/Info"];
@@ -101,23 +104,18 @@ self.onmessage = async (e) => {
         update[rootKey] = { value: c };
       }
     } else {
-      const next = { ...(info || {}) };
+      next = { ...(info || {}) };
       for (const k of KEYS) {
         if (!(k in changes)) continue;
         if (changes[k]) next[k] = "u:" + changes[k];
         else delete next[k];
       }
-      if (info && infoKey) {
-        update[infoKey] = { value: next };
-      } else if (info) {
-        update.trailer = { value: { ...trailer, "/Info": next } };
-      } else {
-        const key = "obj:" + (r.maxId + 1) + " 0 R";
-        update[key] = { value: next };
-        update.trailer = { value: { ...trailer, "/Info": r.maxId + 1 + " 0 R" } };
-      }
+      const ref = r.maxId + 1 + " 0 R";
+      update["obj:" + ref] = { value: next };
+      update.trailer = { value: { ...trailer, "/Info": ref } };
     }
-    finish(q, id, applyUpdate(q, update, password));
+    const code = applyUpdate(q, update, password);
+    finish(q, id, (code === 0 || code === 3) && landed(q, next, password));
   } catch (err) {
     self.postMessage({ id, ok: false, fatal: String((err && err.message) || err) });
   }

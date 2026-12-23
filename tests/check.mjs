@@ -1237,19 +1237,10 @@ async function formPdf({ page = "", acro = "", extra = null, bare = false } = {}
   return new Uint8Array(await pdf.finish(ids.catalog, ids.info).arrayBuffer());
 }
 
-function packedFormPdf() {
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
-    "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 612 792] >>",
-    "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R] >>",
-    "<< /Fields [5 0 R 6 0 R] >>",
-    "<< /Type /Annot /Subtype /Widget /FT /Sig /T (sign) /Rect [50 500 250 520] /MK 7 0 R >>",
-    "<< /Type /Annot /Subtype /Widget /FT /Tx /T (second) /Rect [50 600 250 620] >>",
-    "<< /BC [0] >>",
-  ];
+function packedPdf(objects, groups, trailer) {
   let out = "%PDF-1.5\n";
   const rows = [[0, 0, 65535]];
-  [[1, 2, 3], [4, 5, 6, 7]].forEach((ids, group) => {
+  groups.forEach((ids, group) => {
     const stream = objects.length + 1 + group;
     let head = "";
     let body = "";
@@ -1264,9 +1255,20 @@ function packedFormPdf() {
   const start = out.length;
   rows.push([1, start, 0]);
   const table = rows.map(([type, a, b]) => [type, a, b].map((n, i) => n.toString(16).padStart([2, 8, 4][i], "0")).join("")).join("");
-  out += `${rows.length - 1} 0 obj\n<< /Type /XRef /Size ${rows.length} /W [1 4 2] /Root 1 0 R /Filter /ASCIIHexDecode /Length ${table.length + 1} >>\nstream\n${table}>\nendstream\nendobj\nstartxref\n${start}\n%%EOF\n`;
+  out += `${rows.length - 1} 0 obj\n<< /Type /XRef /Size ${rows.length} /W [1 4 2] ${trailer} /Filter /ASCIIHexDecode /Length ${table.length + 1} >>\nstream\n${table}>\nendstream\nendobj\nstartxref\n${start}\n%%EOF\n`;
   return ascii(out);
 }
+
+const packedFormPdf = () =>
+  packedPdf([
+    "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 612 792] >>",
+    "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R] >>",
+    "<< /Fields [5 0 R 6 0 R] >>",
+    "<< /Type /Annot /Subtype /Widget /FT /Sig /T (sign) /Rect [50 500 250 520] /MK 7 0 R >>",
+    "<< /Type /Annot /Subtype /Widget /FT /Tx /T (second) /Rect [50 600 250 620] >>",
+    "<< /BC [0] >>",
+  ], [[1, 2, 3], [4, 5, 6, 7]], "/Root 1 0 R");
 
 function formFacts(q, bytes) {
   const dump = dumpPdf(q, bytes);
@@ -1565,6 +1567,32 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   check("metadata asks for a password", r.needsPassword === true);
   r = await metadata.run({ op: "write", bytes: buf(user), password, changes: { "/Title": "Locked" } });
   check("metadata keeps the password", r.ok && inspectPdf(q, new Uint8Array(r.bytes), password)?.info["/Title"] === "u:Locked");
+  const packed = packedPdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 612 792] >>",
+    "<< /Type /Page /Parent 2 0 R /Rotate 4 0 R >>",
+    "0",
+    "<< /Title (Ann\\220s r\\351sum\\351 \\205 v2) /Author (Ann) /Subject (S) /Keywords (K) /Creator (C) /Producer (P) /CreationDate (D:20200101000000Z) /ModDate (D:20200101000000Z) /Custom (Keep) >>",
+  ], [[1, 2, 3], [4, 5]], "/Root 1 0 R /Info 5 0 R");
+  const packedLocked = new Uint8Array((await adder.run({ bytes: buf(packed), password, ownerPassword: "" })).bytes);
+  const everyField = { "/Title": "Sai’s “résumé” – €5", "/Author": "తెలుగు", "/Subject": "", "/Keywords": "a, b", "/Creator": "c", "/Producer": "p", "/CreationDate": "D:20240102030405+05'30'", "/ModDate": "D:20250102030405Z" };
+  r = await metadata.run({ op: "read", bytes: buf(packed), password: "" });
+  check("metadata reads a title with accents, curly quotes and dashes", r.fields?.["/Title"] === "Ann’s résumé – v2", r.fields?.["/Title"]);
+  for (const [name, bytes, pw] of [["", packed, ""], [" and asks for a password", packedLocked, password]]) {
+    r = await metadata.run({ op: "write", bytes: buf(bytes), password: pw, changes: everyField });
+    const after = r.ok ? await metadata.run({ op: "read", bytes: r.bytes, password: pw }) : {};
+    check(`metadata saves every field when the PDF packs its details with other objects${name}`, Object.entries(everyField).every(([k, v]) => after.fields?.[k] === v), JSON.stringify(after.fields || r));
+    check(`metadata keeps details it doesn't show${name}`, r.ok && inspectPdf(q, new Uint8Array(r.bytes), pw)?.info["/Custom"] === "u:Keep");
+    r = await metadata.run({ op: "strip", bytes: buf(bytes), password: pw });
+    check(`metadata strips packed details${name}`, r.ok && (await metadata.run({ op: "read", bytes: r.bytes, password: pw })).hasInfo === false);
+  }
+  const realExec = metadata.ctx.qpdfExec;
+  metadata.ctx.qpdfExec = (engine, args) => realExec(engine, args.filter((a) => !a.startsWith("--update-from-json")));
+  for (const op of ["write", "strip"]) {
+    r = await metadata.run({ op, bytes: buf(plain), password: "", changes: { "/Title": "Lost" } });
+    check(`metadata never reports a ${op} that didn't take as saved`, r.ok === false && r.damaged === true, JSON.stringify({ ok: r.ok }));
+  }
+  metadata.ctx.qpdfExec = realExec;
 
   r = await safety.run({ bytes: buf(plain), password: "" });
   check("safety check finds nothing in a plain PDF", r.ok && r.pages === 3 && r.actions.length === 0 && r.attachments.length === 0 && !r.xfa && !r.encryption.encrypted && !r.warnings, JSON.stringify(r));
