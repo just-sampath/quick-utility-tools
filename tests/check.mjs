@@ -3401,5 +3401,58 @@ await section("PDF Size Reducer page", async () => {
   check("the page says that lossless pictures are converted", /Pictures stored without quality loss[^.]* are turned into JPEG/.test(read("tools/pdf-size-reducer/index.html")));
 });
 
+await section("Bank Statement edge cases", async () => {
+  const S = await importModule("tools/bank-statement/statement.js");
+  const B = await importModule("tests/bank-statements.mjs");
+  const parse = (made) => S.parseStatement(B.toPages(made.doc, S.pageWords)).accounts[0];
+  let wrong = "";
+  for (const opening of [0, 0.5, 1.1, 9.75, 12.05, 28.02, 50.5, 99.99, 100, 25000]) {
+    for (const count of [3, 7, 24, 40]) {
+      const data = B.sampleRows(count, { opening });
+      const acc = parse(B.hdfc({ data }));
+      const debits = Math.round(data.rows.reduce((n, r) => n + r.debit, 0) * 100);
+      if (acc.rows.length !== count || acc.status !== "ok" || acc.debit !== debits) wrong ||= `opening ${opening}: ${acc.rows.length} rows for ${count}, ${acc.status}`;
+    }
+  }
+  check("an HDFC summary line is never read as a transaction, however small the opening balance", !wrong, wrong);
+
+  const lines = ["PAGE INDUSTRIES LTD DIVIDEND", "NOTE 10 PRO MOBILE EMI", "Notes for exam", "Please pay rent", "Important dues", "Statement of dues", "www.shop.in order 12"];
+  for (const line of lines) {
+    const data = B.sampleRows(12);
+    data.rows[5].lines = ["UPI/DR/612345678901", line];
+    data.rows[11].lines = ["UPI/DR/612345678902", line];
+    const acc = parse(B.sbi({ data }));
+    check(`a description line starting "${line.split(" ")[0]}" is kept`, acc.status === "ok" && acc.rows[5].description.endsWith(line) && acc.rows[11].description.endsWith(line), `${acc.rows[5].description} | ${acc.rows[11].description}`);
+  }
+  for (const footer of ["Please do not share your PIN with anyone, including bank staff.", "Page intentionally left blank", "Important: keep this statement safe", "This is a computer generated statement"]) {
+    const made = B.sbi({ data: B.sampleRows(12) });
+    const last = made.doc.pages.at(-1).items.at(-1);
+    last.str = footer;
+    last.width = B.textWidth(footer, last.size);
+    last.y -= 8;
+    const acc = parse(made);
+    check(`a footer line starting "${footer.split(" ")[0]}" stays out of the last row`, acc.status === "ok" && !acc.rows.at(-1).description.includes(footer.split(" ")[1]), acc.rows.at(-1).description);
+  }
+});
+
+await section("WhatsApp chat page headers", async () => {
+  const { buildChatPdf } = await importModule("tools/whatsapp-chat-pdf/chat-pdf.js");
+  const { parseChat } = await importModule("tools/whatsapp-chat-pdf/chat-parser.js");
+  const messages = parseChat(Array.from({ length: 90 }, (_, i) => `12/05/2024, 10:${String(i % 60).padStart(2, "0")} - Ravi: hello ${i}`).join("\n")).messages;
+  const drawer = fakeDrawer();
+  const drawn = [];
+  const emoji = drawer.emoji;
+  drawer.emoji = (text) => (drawn.push(text), emoji(text));
+  let cut = "";
+  for (let n = 40; n < 60; n++) {
+    for (const [title, whole] of [["🎉🎂".repeat(n), /^(🎉|🎂)$/u], ["👨‍👩‍👧".repeat(n), /^👨‍👩‍👧$/u]]) {
+      drawn.length = 0;
+      await buildChatPdf({ title, messages, order: "dmy", settings: { page: "a4", from: 0, to: 99999999, photos: "none" }, drawer, loadPhoto: async () => null });
+      cut ||= drawn.find((text) => !whole.test(text)) ? `${n} times ${title.slice(0, 8)}` : "";
+    }
+  }
+  check("a long title is cut between emoji, never inside one", !cut, cut);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exitCode = failed ? 1 : 0;

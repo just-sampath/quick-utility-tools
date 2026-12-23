@@ -75,7 +75,8 @@ const OPENING_ROW = /^(opening bal(ance)?|balance b\/?f|b\/f|balance brought for
 const CLOSING_ROW = /^(closing bal(ance)?|balance c\/?f|c\/f|balance carried forward|carried forward|carry forward)\b/i;
 const TOTAL_ROW = /^((page|sub|grand|transactions?|statement|period|cumulative)[ -]*)?totals?\b/i;
 const END_LINE = /^(\W*statement summary|\W*end of (the )?statement|\W*account summary|legends?\b)/i;
-const STOP_LINE = /^(page\b|statement (summary|of|generated)|this is a |computer generated|\*|end of |legends?\b|unless the |disclaimer|note\b|notes\b|important|generated (on|by)|registered office|regd|contents of this|for any (further|query)|please |www\.|https?:|toll free|customer care)/i;
+const STOP_LINE = /^(statement (summary|generated)|this is a |computer generated|\*|end of |legends?\b|unless the |disclaimer|generated (on|by)|registered office|regd|contents of this|for any (further|query)|https?:|toll free|customer care)/i;
+const FOOTER_WORD = /^(page\b|statement of|notes?\b|important|please |www\.)/i;
 const MARK_WORD = /^[([]?(cr|dr)\.?[)\]]?$/i;
 const CURRENCY = /^(₹|rs\.?|inr)$/i;
 const ACCOUNT = /(?:account|a\/c|acct)\.?\s*(?:number|no|num)\b\.?\s*(?:\(inr\))?\s*[:-]*\s*((?:[xX*\d]{2,}[ -]?){1,6})/i;
@@ -229,7 +230,8 @@ export function parseDate(text) {
 
 function partialDate(text) {
   const s = text.trim();
-  if (/^\d{1,2}[-/.]\d{1,2}[-/.]?$/.test(s)) return true;
+  const short = /^(\d{1,2})[-/.](\d{1,2})[-/.]?$/.exec(s);
+  if (short) return Boolean(makeDate(2000, +short[2], +short[1]));
   const m = /^\d{1,2}[-/. ]?([a-z]{3,9})[-/.,]?$/i.exec(s);
   return Boolean(m && monthNumber(m[1]));
 }
@@ -620,12 +622,19 @@ function sumFigures(entry) {
   return { debit: v("debit"), credit: v("credit"), amount: v("amount"), balance: v("balance") };
 }
 
-function isContinuation(entry) {
+function isContinuation(entry, table) {
   if (entry.isMoney || entry.date || entry.extra.length || entry.text.other) return false;
   if (entry.dateRaw && !/^(\d{4}|\d{2})$/.test(entry.dateRaw) && stripTime(entry.dateRaw)) return false;
   if (entry.valueDateRaw && !/^(\d{4}|\d{2})$/.test(entry.valueDateRaw) && stripTime(entry.valueDateRaw)) return false;
   if (!entry.free) return Boolean(entry.dateRaw || entry.valueDateRaw);
-  return !STOP_LINE.test(entry.line.text) && !END_LINE.test(entry.line.text);
+  const { text } = entry.line;
+  if (STOP_LINE.test(text) || END_LINE.test(text)) return false;
+  return !FOOTER_WORD.test(text) || isDescription(entry, table);
+}
+
+function isDescription(entry, table) {
+  const [first] = entry.cells.desc || [];
+  return Boolean(first) && first === entry.line.words[0] && (table.textEdge === null || first.x0 >= table.textEdge - 2);
 }
 
 function isLetterhead(entry, table) {
@@ -687,7 +696,7 @@ function attachText(pages, table) {
     for (let i = 0; i + 1 < anchors.length; i++) {
       const a = anchors[i];
       const b = anchors[i + 1];
-      const lines = free.filter((e) => e.y > a.bottom && e.y < b.top && isContinuation(e));
+      const lines = free.filter((e) => e.y > a.bottom && e.y < b.top && isContinuation(e, table));
       if (!lines.length) continue;
       const gap = splitGaps(a.bottom, lines, b.top);
       p.between.push({ a, b, lines, ...gap });
@@ -697,20 +706,20 @@ function attachText(pages, table) {
       else votes.around++;
     }
     for (const a of anchors) {
-      const inside = free.filter((e) => e.y > a.top && e.y < a.bottom && isContinuation(e));
+      const inside = free.filter((e) => e.y > a.top && e.y < a.bottom && isContinuation(e, table));
       a.inside = inside;
     }
     p.head = [];
     let y = anchors[0].top;
     for (const e of free.filter((v) => v.y < anchors[0].top).reverse()) {
-      if (y - e.y > reach || !isContinuation(e) || isLetterhead(e, table)) break;
+      if (y - e.y > reach || !isContinuation(e, table) || isLetterhead(e, table)) break;
       p.head.unshift(e);
       y = e.y;
     }
     p.tail = [];
     y = anchors.at(-1).bottom;
     for (const e of free.filter((v) => v.y > anchors.at(-1).bottom)) {
-      if (e.y - y > reach || !isContinuation(e) || isLetterhead(e, table)) break;
+      if (e.y - y > reach || !isContinuation(e, table) || isLetterhead(e, table)) break;
       p.tail.push(e);
       y = e.y;
     }
@@ -1143,7 +1152,8 @@ function buildTable(table, money, map) {
       }
       if (END_LINE.test(e.line.text)) ended = true;
       const special = OPENING_ROW.test(e.label) || CLOSING_ROW.test(e.label) || TOTAL_ROW.test(e.label);
-      if (ended && !(e.isDate && e.isMoney) && !special) continue;
+      const dated = e.date || (e.isDate && !parseMoney(e.dateRaw));
+      if (ended && !(dated && e.isMoney) && !special) continue;
       live.push(e);
     }
     blocks.push({ block, entries: live, anchors: pairAnchors(live), ended });
