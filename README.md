@@ -63,6 +63,18 @@ Saves the pictures stored in a PDF at their original quality. Pages are not redr
 - Password-protected PDFs ask for the password first. The saved pictures are not protected.
 - Uses the same qpdf engine as the other PDF tools, fetched from jsDelivr the first time you open a file.
 
+### Bank Statement to Excel
+
+Turns a bank statement PDF into an Excel or CSV file, and checks every row against the balance printed next to it.
+
+- Works on statements with selectable text, including password-protected ones. A scan or photo has no text to read, and the page says so.
+- **The check**: the previous balance plus credits minus debits has to equal the printed balance, to the paisa. The opening and closing balances, debit and credit totals and row counts are compared too when the statement prints them. A row that doesn't match is marked on the page and in the file, with the expected and printed figures. Nothing is corrected.
+- When something can't be checked (no running balance, no opening balance before the first row, a page without text, a figure that belongs to no row), the page says which rows that affects. The check can't catch a wrong date or description.
+- Set up for the usual savings and current account layouts of State Bank of India, HDFC Bank, ICICI Bank, Axis Bank, Kotak Mahindra Bank and Punjab National Bank. Other statements are read from their column headings, with a note to look them over. All layouts were tested only with made-up statements (`tests/bank-statements.mjs`).
+- Handles descriptions that wrap above, below or around the row, lakh and western commas, Dr and Cr marks, separate debit and credit columns or one amount column, repeated headings, page totals, carried-forward lines, newest-first statements (turned round to oldest first) and several accounts in one file (one sheet each).
+- The Excel file has real dates and numbers, a Summary sheet, and descriptions stored as text, so one that starts with `=`, `+`, `-` or `@` never runs as a formula. In the CSV those descriptions start with an apostrophe.
+- Uses pdf.js to read the text and a small `.xlsx` writer on top of `assets/js/zip.js`.
+
 ### PDF Merge, Split and Extract
 
 Combines PDFs, splits one into several files, or extracts pages into a new PDF. Pages are copied as they are, so text stays selectable and images stay original.
@@ -296,6 +308,7 @@ tools/pdf-size-reducer/        tool page, UI script and compress worker
 tools/pdf-target-size/         tool page, UI script and target size worker
 tools/pdf-to-images/           tool page and UI script (pdf.js on the page, no worker of its own)
 tools/pdf-image-extractor/     tool page, UI script and image extract worker
+tools/bank-statement/          tool page, UI script, statement parser and balance check, Excel and CSV writer
 tools/pdf-merge-split/         tool page, UI script and merge/split worker
 tools/pdf-page-organizer/      tool page, UI script and organize worker
 tools/pdf-sign/                tool page, UI script, signing worker, and ink, paper removal and placement helpers
