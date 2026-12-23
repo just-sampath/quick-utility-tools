@@ -8,6 +8,8 @@ const DOC_EVENTS = { "/WC": "close", "/WS": "save", "/DS": "saved", "/WP": "prin
 const PAGE_EVENTS = { "/O": "pageopen", "/C": "pageclose" };
 const ANNOT_PAGE_EVENTS = { "/PO": "pageopen", "/PV": "pageopen", "/PC": "pageclose", "/PI": "pageclose" };
 const FILE_ACTIONS = new Set(["/GoToR", "/GoToE", "/ImportData"]);
+const RISKY_ACTIONS = new Set(["/JavaScript", "/Launch", "/URI", "/SubmitForm", ...FILE_ACTIONS]);
+const SAFE_ACTIONS = new Set(["/GoTo", "/Named", "/Hide", "/ResetForm", "/SetOCGState", "/Thread", "/Trans", "/GoTo3DView", "/Rendition", "/Sound", "/Movie", "/RichMediaExecute", "/GoToDp"]);
 const MEDIA = new Set(["/RichMedia", "/3D", "/Movie", "/Sound", "/Screen"]);
 
 function decodeText(raw) {
@@ -52,10 +54,17 @@ function isDict(v) {
 function scan(json) {
   const objects = (json.qpdf && json.qpdf[1]) || {};
   const deref = (v) => {
-    if (typeof v !== "string" || !REF.test(v)) return v;
-    const o = objects["obj:" + v];
-    if (!o) return null;
-    return o.stream ? o.stream.dict : o.value;
+    for (let i = 0; i < 20 && typeof v === "string" && REF.test(v); i++) {
+      const o = objects["obj:" + v];
+      if (!o) return null;
+      v = o.stream ? o.stream.dict : o.value;
+    }
+    return v;
+  };
+  const textOf = (v) => decodeText(deref(v));
+  const nameOf = (v) => {
+    const name = deref(v);
+    return typeof name === "string" && name.startsWith("/") ? name : "";
   };
   const actions = new Map();
   const visited = new Set();
@@ -63,7 +72,7 @@ function scan(json) {
   function fileTarget(f) {
     const d = deref(f);
     if (typeof d === "string") return decodeText(d);
-    if (isDict(d)) return decodeText(d["/UF"]) || decodeText(d["/F"]) || decodeText(d["/DOS"]) || decodeText(d["/Unix"]);
+    if (isDict(d)) return textOf(d["/UF"]) || textOf(d["/F"]) || textOf(d["/DOS"]) || textOf(d["/Unix"]);
     return "";
   }
 
@@ -78,28 +87,30 @@ function scan(json) {
     if (!isDict(d) || !("/S" in d || "/JS" in d)) return;
     let rec = actions.get(d);
     if (!rec) {
-      const s = typeof d["/S"] === "string" ? d["/S"] : "";
+      const s = nameOf(d["/S"]);
       rec = { s, kind: "other", target: "", triggers: [] };
       if (s === "/JavaScript" || "/JS" in d) {
         rec.kind = "script";
         const js = d["/JS"];
         const stream = typeof js === "string" && REF.test(js) && objects["obj:" + js] && objects["obj:" + js].stream;
         if (stream) rec.stream = js;
-        else rec.code = decodeText(js);
+        else rec.code = textOf(js);
       } else if (s === "/Launch") {
         rec.kind = "launch";
-        rec.target = fileTarget(d["/F"]) || (isDict(deref(d["/Win"])) ? decodeText(deref(d["/Win"])["/F"]) : "");
+        rec.target = fileTarget(d["/F"]) || (isDict(deref(d["/Win"])) ? textOf(deref(d["/Win"])["/F"]) : "");
       } else if (FILE_ACTIONS.has(s)) {
         rec.kind = "file";
         rec.target = fileTarget(d["/F"]);
       } else if (s === "/URI") {
         rec.kind = "uri";
-        rec.target = decodeText(deref(d["/URI"]));
+        rec.target = textOf(d["/URI"]);
       } else if (s === "/SubmitForm") {
         rec.kind = "submit";
         rec.target = fileTarget(d["/F"]);
       } else if (s === "/Named") {
-        rec.target = typeof d["/N"] === "string" ? d["/N"].slice(1) : "";
+        rec.target = nameOf(d["/N"]).slice(1);
+      } else if (!SAFE_ACTIONS.has(s)) {
+        rec.kind = "unknown";
       }
       if (ref) rec.ref = ref;
       actions.set(d, rec);
@@ -148,7 +159,7 @@ function scan(json) {
       const annot = deref(a);
       if (!isDict(annot) || seenAnnots.has(annot)) continue;
       seenAnnots.add(annot);
-      const sub = annot["/Subtype"];
+      const sub = nameOf(annot["/Subtype"]);
       const on = sub === "/Link" ? "link" : sub === "/Widget" ? "field" : "annot";
       if ("/A" in annot) action(annot["/A"], { on, page: n });
       const aa = deref(annot["/AA"]);
@@ -199,17 +210,18 @@ function scan(json) {
       for (const item of v) sweep(item, depth + 1);
       return;
     }
-    if ("/JS" in v || (typeof v["/S"] === "string" && (v["/S"] === "/JavaScript" || v["/S"] === "/Launch" || v["/S"] === "/URI" || v["/S"] === "/SubmitForm" || FILE_ACTIONS.has(v["/S"])))) {
+    if ("/JS" in v || RISKY_ACTIONS.has(nameOf(v["/S"]))) {
       if (!actions.has(v)) action(v, { on: "none" });
     }
     if ("/EF" in v && !attachments.has(v)) {
       const ef = deref(v["/EF"]);
       const stream = isDict(ef) ? deref(ef["/UF"] || ef["/F"]) : null;
       const params = isDict(stream) ? deref(stream["/Params"]) : null;
-      const size = isDict(params) && typeof params["/Size"] === "number" ? params["/Size"] : null;
-      attachments.set(v, { name: decodeText(v["/UF"]) || decodeText(v["/F"]) || decodeText(v["/DOS"]) || "", size });
+      const bytes = isDict(params) ? deref(params["/Size"]) : null;
+      const size = typeof bytes === "number" ? bytes : null;
+      attachments.set(v, { name: textOf(v["/UF"]) || textOf(v["/F"]) || textOf(v["/DOS"]), size });
     }
-    if (MEDIA.has(v["/Subtype"])) media++;
+    if (MEDIA.has(nameOf(v["/Subtype"]))) media++;
     for (const value of Object.values(v)) if (value && typeof value === "object") sweep(value, depth + 1);
   }
   for (const [key, o] of Object.entries(objects)) {

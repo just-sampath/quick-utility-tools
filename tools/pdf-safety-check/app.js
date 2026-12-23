@@ -15,7 +15,7 @@ const checkList = document.getElementById("checkList");
 const template = document.getElementById("checkTemplate");
 
 const MAX_ENTRIES = 100;
-const AUTO_RISK = new Set(["script", "launch", "file", "uri", "submit"]);
+const AUTO_RISK = new Set(["script", "launch", "file", "uri", "submit", "unknown"]);
 const AUTO_ON = new Set(["open", "docscript", "close", "save", "saved", "print", "printed", "pageopen", "pageclose"]);
 
 const tool = createPdfFileTool({
@@ -92,6 +92,8 @@ function does(a) {
       return a.target ? `Opens ${a.target}` : "Opens a web page";
     case "submit":
       return a.target ? `Sends form data to ${a.target}` : "Sends form data";
+    case "unknown":
+      return a.type ? `Runs an action of an unknown type, ${a.type}` : "Runs an action of an unknown type";
     default:
       if (a.type === "Named" && a.target) return `Runs the ${a.target} menu command`;
       if (a.type === "GoTo") return "Jumps to a page";

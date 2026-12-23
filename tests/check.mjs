@@ -264,7 +264,6 @@ await section("Exam Photo and Signature", async () => {
 
   const document = fakePage(read("tools/exam-photo/index.html"));
   const $ = (id) => document.getElementById(id);
-  Object.getPrototypeOf($("msg")).removeAttribute ??= function (name) { delete this.attrs[name]; };
   let weight = 40;
   const make = document.createElement;
   document.createElement = (tag) => {
@@ -394,7 +393,7 @@ await section("Passport photo sheet", async () => {
   check("35 mm is 413 px at 300 DPI", mmToPx(35) === 413);
 
   const { sniffImage } = await importModule("assets/js/codecs.js");
-  const { readMetadata } = await importModule("tools/image-metadata/metadata.js");
+  const { readMetadata } = await importModule("assets/js/image-metadata.js");
   const plain = setJpegDpi(fixture("exif.jpg"), 300);
   check("JPG says 300 DPI", sniffImage(plain).dpi === 300);
   check("JPG drops the old Exif block", !readMetadata(plain).groups.some((g) => g.id === "exif" || g.id === "gps"));
@@ -935,7 +934,7 @@ await section("QR code reader", async () => {
 });
 
 await section("Image metadata", async () => {
-  const { readMetadata, stripMetadata } = await importModule("tools/image-metadata/metadata.js");
+  const { readMetadata, stripMetadata } = await importModule("assets/js/image-metadata.js");
   for (const name of ["exif.jpg", "exif.png", "exif.webp"]) {
     const bytes = fixture(name);
     const meta = readMetadata(bytes);
@@ -1838,7 +1837,7 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   r = await mergeSplit.run({ op: "build", files: [{ file: new Blob([long]), password: "" }], outputs: many });
   check("260 separate page ranges in one job", r.ok && r.results.length === 260 && r.results.every(isPdf), r.ok ? String(r.results.length) : JSON.stringify(r));
 
-  const { readMetadata, stripMetadata } = await importModule("tools/image-metadata/metadata.js");
+  const { readMetadata, stripMetadata } = await importModule("assets/js/image-metadata.js");
   const bare = stripMetadata(fixture("exif.jpg"), { keepOrientation: false }).bytes;
   check("fixture JPEG has no orientation left", readMetadata(bare).orientation === 1);
   const withProfile = (space) => {
@@ -2730,6 +2729,19 @@ function fakePage(html) {
     setAttribute(name, value) { this.attrs[name] = String(value); }
     getAttribute(name) { return this.attrs[name] ?? null; }
     toggleAttribute(name, on) { if (on) this.attrs[name] = ""; else delete this.attrs[name]; }
+    removeAttribute(name) { delete this.attrs[name]; }
+    get firstElementChild() { return this.children[0] || null; }
+    get content() { return this.attrs.content ?? { firstElementChild: this.firstElementChild }; }
+    set content(v) { this.attrs.content = v; }
+    contains(el) { return el === this || this.all().includes(el); }
+    remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((c) => c !== this); }
+    after(el) { const list = this.parentElement.children; el.parentElement = this.parentElement; list.splice(list.indexOf(this) + 1, 0, el); }
+    cloneNode() {
+      const copy = Object.assign(new FakeElement(this.tag, { ...this.attrs }), { text: this.text, hidden: this.hidden });
+      copy.append(...this.children.map((c) => c.cloneNode()));
+      return copy;
+    }
+    select() {}
     all() { return this.children.flatMap((c) => [c, ...c.all()]); }
     querySelectorAll(selector) {
       const parts = selector.split(" ");
@@ -2882,6 +2894,225 @@ await section("Document Scanner page", async () => {
   } finally {
     restore();
   }
+});
+
+function rawPdf(objects, trailer = "/Root 1 0 R") {
+  let out = "%PDF-1.7\n";
+  const offsets = objects.map((o, i) => {
+    const at = out.length;
+    out += `${i + 1} 0 obj\n${typeof o === "string" ? o : `<< ${o.dict || ""} /Length ${o.data.length} >>\nstream\n${o.data}\nendstream`}\nendobj\n`;
+    return at;
+  });
+  const start = out.length;
+  return ascii(`${out}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objects.length + 1} ${trailer} >>\nstartxref\n${start}\n%%EOF\n`);
+}
+
+let pageCount = 0;
+
+async function onToolPage(tool, workerFile, use, globals = {}) {
+  const document = fakePage(read(`tools/${tool}/index.html`));
+  const $ = (id) => document.getElementById(id);
+  const worker = workerFile ? loadWorker(`tools/${tool}/${workerFile}`, await cachedEngine()) : null;
+  const jobs = [];
+  const files = new Map();
+  const makeUrl = URL.createObjectURL;
+  URL.createObjectURL = (blob) => {
+    files.set(`blob:page/${files.size}`, blob);
+    return `blob:page/${files.size - 1}`;
+  };
+  const restore = withGlobals({
+    document,
+    window: { addEventListener() {}, scrollTo() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    localStorage: { getItem: () => null, setItem() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    innerHeight: 800,
+    devicePixelRatio: 1,
+    requestAnimationFrame: (fn) => (fn(), 0),
+    ResizeObserver: class { observe() {} },
+    MutationObserver: class { observe() {} },
+    addEventListener() {},
+    Worker: class {
+      postMessage(data) {
+        jobs.push(data);
+        worker.run(data).then((reply) => this.onmessage({ data: { ...reply, id: data.id } }));
+      }
+      terminate() {}
+    },
+    ...globals,
+  });
+  const until = async (done) => {
+    for (let i = 0; i < 1000 && !done(); i++) await new Promise((r) => setTimeout(r, 5));
+    return done();
+  };
+  const idle = () => until(() => !$("msg").querySelector(".spinner"));
+  const page = {
+    document,
+    $,
+    jobs,
+    until,
+    idle,
+    qpdf: worker?.qpdf,
+    said: () => ($("msg").hidden ? "" : $("msg").textContent),
+    async pick(bytes, name = "file.pdf", type = "application/pdf") {
+      $("fileInput").files = [new File([bytes], name, { type })];
+      $("fileInput").fire("change");
+      await until(() => $("dropzone").hidden || !$("msg").hidden);
+      await idle();
+    },
+    async press(id) {
+      $(id).click();
+      await idle();
+    },
+    type(el, value, event = "input") {
+      el.value = value;
+      el.fire(event);
+    },
+    choose(name, value) {
+      const radios = document.querySelectorAll(`input[name="${name}"]`);
+      for (const r of radios) r.checked = r.value === value;
+      radios.find((r) => r.checked).fire("change");
+    },
+    download: async (id = "downloadBtn") => new Uint8Array(await files.get($(id).href).arrayBuffer()),
+  };
+  try {
+    await import(`${pathToFileURL(path.join(ROOT, `tools/${tool}/app.js`)).href}?page=${++pageCount}`);
+    await use(page);
+  } finally {
+    restore();
+    URL.createObjectURL = makeUrl;
+  }
+}
+
+const holds = (bytes, text) => Buffer.from(bytes).includes(text);
+const XMP = "/Type /Metadata /Subtype /XML";
+const uprightPhoto = () => {
+  const jpg = Buffer.from(fixture("exif.jpg"));
+  const tag = jpg.indexOf(Buffer.from([0x01, 0x12, 0x00, 0x03]));
+  const little = jpg.indexOf(Buffer.from([0x12, 0x01, 0x03, 0x00]));
+  if (tag >= 0) jpg[tag + 9] = 1;
+  else jpg[little + 8] = 1;
+  return new Uint8Array(jpg);
+};
+
+await section("Photo details stay out of saved files", async () => {
+  const { readMetadata } = await importModule("assets/js/image-metadata.js");
+  const photo = uprightPhoto();
+  check("the test photo is upright and carries GPS", readMetadata(photo).orientation === 1 && readMetadata(photo).groups.some((g) => g.id === "gps"));
+
+  const posted = [];
+  const restore = withGlobals({ self: { postMessage: (m) => posted.push(m) } });
+  try {
+    await import(`${pathToFileURL(path.join(ROOT, "tools/images-to-pdf/convert-worker.js")).href}?photo`);
+    await self.onmessage({ data: { id: 1, files: [new Blob([photo])], settings: { page: "fit", margin: 0 } } });
+  } finally {
+    restore();
+  }
+  const pdf = new Uint8Array(await posted.find((m) => m.blob).blob.arrayBuffer());
+  const at = Buffer.from(pdf).indexOf(Buffer.from([0xff, 0xd8, 0xff]));
+  check("Images to PDF leaves the location and camera out of an upright JPG", holds(pdf, "/DCTDecode") && at > 0 && !holds(pdf, "TestModel") && !holds(pdf, "Exif"));
+  const scan = (b) => b.subarray(b.lastIndexOf(Buffer.from([0xff, 0xda])));
+  check("Images to PDF leaves the picture itself as it was", Buffer.from(pdf).includes(scan(Buffer.from(photo).subarray(0, Buffer.from(photo).lastIndexOf(Buffer.from([0xff, 0xd9])) + 2))));
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qut-reduce-"));
+  const url = (rel) => JSON.stringify(pathToFileURL(path.join(ROOT, rel)).href);
+  fs.writeFileSync(path.join(tmp, "codecs.mjs"), `export * from ${url("assets/js/codecs.js")};\nexport const encodeJpeg = async () => new ArrayBuffer(1000000);\nexport const encodePng = encodeJpeg;\nexport const encodeWebp = encodeJpeg;\n`);
+  fs.writeFileSync(path.join(tmp, "worker.mjs"), read("tools/image-size-reducer/compress-worker.js").replace(/"\.\.\/\.\.\/([^"]+)"/g, (_, rel) => (rel.endsWith("codecs.js") ? '"./codecs.mjs"' : url(rel))));
+  const replies = [];
+  const pixels = { fillRect() {}, drawImage() {}, getImageData: (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }) };
+  const undo = withGlobals({
+    self: { postMessage: (m) => replies.push(m) },
+    createImageBitmap: async () => ({ width: 40, height: 30, close() {} }),
+    OffscreenCanvas: class { getContext() { return pixels; } },
+  });
+  try {
+    await import(pathToFileURL(path.join(tmp, "worker.mjs")).href);
+    for (const [kind, name] of [["jpeg", "exif.jpg"], ["png", "exif.png"], ["webp", "exif.webp"]]) {
+      replies.length = 0;
+      await self.onmessage({ data: { id: 1, kind, file: new Blob([fixture(name)]), settings: { unit: "percent", width: 100, height: 100, format: "same", quality: 75, dpi: 0 } } });
+      const reply = replies.find((m) => "ok" in m);
+      const meta = reply.ok && readMetadata(new Uint8Array(reply.bytes));
+      check(`Image Size Reducer returns a ${kind} it can't shrink without its location, still upright`, reply.ok && reply.kept && reply.cleaned && meta.orientation === 6 && !meta.groups.some((g) => g.id === "gps") && !holds(new Uint8Array(reply.bytes), "TestModel"), JSON.stringify({ ok: reply.ok, kept: reply.kept }));
+    }
+  } finally {
+    undo();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+await section("PDF Metadata Editor page", async () => {
+  const engine = await cachedEngine();
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R /Metadata 5 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Metadata 6 0 R /Contents 8 0 R /Resources << /XObject << /Metadata 7 0 R >> /Properties << /MC0 << /Metadata 9 0 R >> >> >> >>",
+    "<< /Title (Old title) /Author (Secret Author) /Company (Secret Company) >>",
+    { dict: XMP, data: "<xmp>Secret Author</xmp>" },
+    { dict: XMP, data: "<xmp>Secret Page</xmp>" },
+    { dict: "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Metadata 10 0 R", data: "a" },
+    { data: "q /Metadata Do Q" },
+    { dict: XMP, data: "<xmp>Secret Layer</xmp>" },
+    { dict: XMP, data: "<xmp>Secret Picture</xmp>" },
+  ];
+  const file = rawPdf(objects, "/Root 1 0 R /Info 4 0 R");
+  await onToolPage("pdf-metadata-editor", "metadata-worker.js", async ({ $, document, pick, press, type, download, qpdf }) => {
+    await pick(file, "report.pdf");
+    check("the page says when a PDF has XMP", /XMP/.test($("xmpNote").textContent));
+    await press("stripBtn");
+    const q = await qpdf();
+    const text = (bytes) => JSON.stringify(dumpPdf(q, bytes).json.qpdf[1], (k, v) => (k === "data" ? Buffer.from(v, "base64").toString("latin1") : v));
+    const first = text(await download());
+    check("Strip removes details from the file, its pages, pictures and layers", !$("result").hidden && !first.includes("Secret"), (first.match(/Secret \w+/g) || []).join());
+    check("Strip leaves the page and its picture alone", first.includes('"/Metadata":"') && first.includes('"/Subtype":"/Image"') && first.includes("q /Metadata Do Q"));
+    type(document.querySelector('[data-key="/Title"]'), "New title");
+    await press("saveBtn");
+    const second = await download();
+    check("a title saved after Strip doesn't bring the old details back", !text(second).includes("Secret") && JSON.stringify(inspectPdf(q, second).info) === '{"/Title":"u:New title"}', JSON.stringify(inspectPdf(q, second)?.info));
+    await press("clearBtn");
+    await pick(file, "report.pdf");
+    type(document.querySelector('[data-key="/Title"]'), "Newer title");
+    await press("saveBtn");
+    check("saving without Strip keeps the other details", text(await download()).includes("Secret Company") && $("resultTitle").textContent === "Edited copy ready");
+  });
+  const worker = loadWorker("tools/pdf-metadata-editor/metadata-worker.js", engine);
+  const packed = packedPdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 612 792] >>",
+    "<< /Type /Page /Parent 2 0 R /Rotate 4 0 R /PieceInfo << /App << /LastModified (D:2024) >> >> >>",
+    "0",
+    "<< /Title (Secret) >>",
+  ], [[1, 2, 3], [4, 5]], "/Root 1 0 R /Info 5 0 R");
+  const r = await worker.run({ op: "write", strip: true, bytes: buf(packed), password: "", changes: { "/Author": "Me" } });
+  const q = await worker.qpdf();
+  check("Strip and save works when the PDF packs its objects", r.ok && JSON.stringify(inspectPdf(q, new Uint8Array(r.bytes)).info) === '{"/Author":"u:Me"}' && holds(new Uint8Array(r.bytes), "/ObjStm") && inspectPdf(q, new Uint8Array(r.bytes)).pages.length === 1, JSON.stringify(r.ok && inspectPdf(q, new Uint8Array(r.bytes)).info));
+});
+
+await section("PDF Safety Check page", async () => {
+  const opening = (action, ...more) => rawPdf(["<< /Type /Catalog /Pages 2 0 R /OpenAction " + action + " >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>", ...more]);
+  await onToolPage("pdf-safety-check", "safety-worker.js", async ({ $, pick }) => {
+    const read = async (bytes) => {
+      await pick(bytes);
+      const seen = { title: $("resultTitle").textContent, rows: $("checkList").textContent };
+      $("clearBtn").click();
+      return seen;
+    };
+    const direct = await read(opening("<< /S /Launch /F (calc.exe) >>"));
+    check("a program that starts by itself is reported", direct.title === "2 things to look at" && direct.rows.includes("calc.exe"), direct.title);
+    for (const [name, bytes] of [
+      ["its type", opening("<< /S 4 0 R /F (calc.exe) >>", "/Launch")],
+      ["its file name", opening("<< /S /Launch /F 4 0 R >>", "(calc.exe)")],
+      ["everything about it", opening("4 0 R", "<< /S 5 0 R /F << /UF 6 0 R >> >>", "/Launch", "(calc.exe)")],
+    ]) {
+      const seen = await read(bytes);
+      check(`a program is reported the same when ${name} is stored apart`, seen.title === direct.title && seen.rows === direct.rows, `${seen.title}: ${seen.rows.slice(0, 200)}`);
+    }
+    const script = await read(opening("<< /S /JavaScript /JS 4 0 R >>", "(app.alert\\(1\\))"));
+    check("a script stored apart is shown", script.rows.includes("app.alert(1)"), script.rows.slice(0, 200));
+    const odd = await read(opening("<< /S /Mystery >>"));
+    check("an unknown action that runs by itself is a warning", odd.title === "1 thing to look at" && /unknown type, Mystery/.test(odd.rows), odd.title);
+    const jump = await read(opening("<< /S /GoTo /D [3 0 R /Fit] >>"));
+    check("a jump to a page is still harmless", jump.title === "Nothing risky found" && jump.rows.includes("Harmless only"), jump.title);
+  });
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

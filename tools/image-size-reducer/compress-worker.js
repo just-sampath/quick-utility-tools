@@ -1,4 +1,5 @@
 import { encodeJpeg, encodeWebp, encodePng, decodeImage, capSize, JobError } from "../../assets/js/codecs.js";
+import { stripMetadata } from "../../assets/js/image-metadata.js";
 import { crc32 } from "../../assets/js/zip.js";
 
 const TYPES = { jpeg: ["image/jpeg", "jpg"], webp: ["image/webp", "webp"], png: ["image/png", "png"] };
@@ -89,7 +90,8 @@ async function compress(file, kind, settings, progress) {
   if (dpiWanted && format === "jpeg") out = setJpegDpi(out, settings.dpi);
   if (dpiWanted && format === "png") out = setPngDpi(out, settings.dpi);
   if (out.byteLength >= file.size && format === kind && !resized && !dpiWanted) {
-    return { bytes: await file.arrayBuffer(), type: file.type || TYPES[kind][0], ext: TYPES[kind][1], width, height, kept: true, capped, dpiSkipped };
+    const clean = stripMetadata(new Uint8Array(await file.arrayBuffer()));
+    if (clean.ok) return { bytes: clean.bytes.buffer, type: file.type || TYPES[kind][0], ext: TYPES[kind][1], width, height, kept: true, cleaned: clean.changed, capped, dpiSkipped };
   }
   return { bytes: out, type: TYPES[format][0], ext: TYPES[format][1], width, height, kept: false, capped, dpiSkipped };
 }

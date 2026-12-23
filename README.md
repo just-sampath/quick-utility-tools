@@ -126,7 +126,7 @@ Puts a picture of your signature on the pages of a PDF. It isn't a certificate-b
 Shows and edits the title, author, subject, keywords, creator, producer and created/modified dates of a PDF, or strips all metadata.
 
 - **Save PDF** writes only the fields you changed into the Info dictionary. Clearing a field removes it. Non-ASCII text is stored as a proper PDF text string.
-- **Strip all metadata** removes the Info dictionary and the XMP metadata stream from the catalog. Saving alone leaves any XMP stream in place, and the page says when one is present.
+- **Strip all metadata** removes the Info dictionary and every XMP metadata stream, including those on pages and pictures. Fields saved after a strip go into the stripped copy, so the old details stay gone. Saving without stripping leaves any XMP stream in place, and the page says when one is present.
 - Uses the same qpdf engine as the other PDF tools. Password-protected PDFs ask for the password and keep it on the saved copy.
 
 ### PDF Safety Check
@@ -178,7 +178,7 @@ Shrinks JPG, PNG, WebP and HEIC images, plus AVIF where the browser can open it,
 - JPG uses MozJPEG, WebP uses libwebp, and PNG is color-reduced with [image-q](https://github.com/ibezkrovnyi/image-quantization) and then optimized with oxipng. The codecs come from [jSquash](https://github.com/jamsinclair/jSquash).
 - HEIC files open natively where the browser supports it (Safari). Elsewhere [libheif-js](https://github.com/catdad-experiments/libheif-js) decodes them.
 - Each codec downloads only when an image needs it (MozJPEG about 250 KB, WebP 280 KB, oxipng 165 KB, image-q 100 KB, libheif 2 MB).
-- Re-encoding strips photo metadata such as camera model and GPS location. If compressing would make an image bigger and you didn't ask to resize, convert or change the resolution of it, you get the original back.
+- Re-encoding strips photo metadata such as camera model and GPS location. If compressing would make an image bigger and you didn't ask to resize, convert or change the resolution of it, you get the original back without its photo metadata.
 
 ### Image to Exact Size
 

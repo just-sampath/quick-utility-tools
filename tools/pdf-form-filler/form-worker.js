@@ -1,4 +1,4 @@
-importScripts("../../assets/js/qpdf.js");
+importScripts("../../assets/js/qpdf.js", "../../assets/js/pdf-json.js");
 
 const REF = /^\d+ \d+ R$/;
 const NAME = /^(?:n:)?\//;
@@ -53,14 +53,6 @@ function readJson(q) {
   return JSON.parse(new TextDecoder().decode(q.FS.readFile("/job/o.json"))).qpdf;
 }
 
-function hasObjectStreams(bytes) {
-  const word = [47, 79, 98, 106, 83, 116, 109];
-  for (let at = bytes.indexOf(47); at >= 0; at = bytes.indexOf(47, at + 1)) {
-    if (word.every((code, i) => bytes[at + i] === code)) return true;
-  }
-  return false;
-}
-
 function openDoc(q, input, password) {
   qpdfClearJob(q);
   q.FS.writeFile("/job/file.pdf", input);
@@ -101,7 +93,7 @@ function openDoc(q, input, password) {
     });
     return items.filter((item) => isRef(item) && isDict(get(item)));
   };
-  const packing = hasObjectStreams(input) ? "generate" : "preserve";
+  const packing = pdfHasObjectStreams(input) ? "generate" : "preserve";
   const save = (extra = []) => {
     const update = {};
     for (const key of dirty) update[key === "trailer" ? key : "obj:" + key] = key === "trailer" ? objects.trailer : objects["obj:" + key];

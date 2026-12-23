@@ -17,6 +17,7 @@ let fileValues = {};
 let baseline = {};
 let hasInfo = false;
 let hasXmp = false;
+let stripped = false;
 let working = false;
 
 const tool = createPdfFileTool({
@@ -36,6 +37,7 @@ const tool = createPdfFileTool({
     baseline = {};
     hasInfo = false;
     hasXmp = false;
+    stripped = false;
     for (const el of inputs) el.value = "";
     syncButtons();
   },
@@ -148,7 +150,9 @@ async function produce(op, title, suffix, text, extra) {
     for (const el of inputs) {
       el.value = "";
       baseline[el.dataset.key] = "";
+      fileValues[el.dataset.key] = "";
     }
+    stripped = true;
     hasInfo = false;
     hasXmp = false;
   } else {
@@ -175,7 +179,7 @@ for (const el of inputs) {
 
 saveBtn.addEventListener("click", () => {
   if (!hasChanges()) return;
-  produce("write", "Edited copy ready", "_edited", "Saving…", { changes: collectChanges() });
+  produce("write", "Edited copy ready", "_edited", "Saving…", { changes: collectChanges(), strip: stripped });
 });
 
 stripBtn.addEventListener("click", () => {
