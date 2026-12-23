@@ -94,5 +94,4 @@ document.addEventListener("keydown", (e) => {
     }
   }
 });
-
 applyFilters();
