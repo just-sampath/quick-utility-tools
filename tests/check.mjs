@@ -471,6 +471,336 @@ await section("ZIP writer", async () => {
   check("ZIP local header CRC", view.getUint32(14, true) === crc32(ascii("hello")));
 });
 
+await section("WhatsApp chat export reader", async () => {
+  const { readHeader, parseChat, dateOrder, dayOf, chatTitle, fileType } = await importModule("tools/whatsapp-chat-pdf/chat-parser.js");
+  const heads = [
+    ["23/12/26, 9:41 pm - Ravi: hi", "dash 2026 23 12 9:41 PM"],
+    ["12/23/26, 9:41\u202fPM - Ravi: hi", "dash 2026 12 23 9:41 PM"],
+    ["23/12/2026, 21:41 - Ravi: hi", "dash 2026 23 12 21:41"],
+    ["23.12.26, 21:41 - Ravi: hi", "dash 2026 23 12 21:41"],
+    ["23-12-2026 21:41 - Ravi: hi", "dash 2026 23 12 21:41"],
+    ["2026-12-23, 21:41 - Ravi: hi", "dash 2026 12 23 21:41"],
+    ["23/12/2026 à 21:41 - Ravi: hi", "dash 2026 23 12 21:41"],
+    ["23/12/26, 9:41 p. m. - Ravi: hi", "dash 2026 23 12 9:41 PM"],
+    ["२३/१२/२६, ९:४१ pm - Ravi: hi", "dash 2026 23 12 9:41 PM"],
+    ["[23/12/26, 9:41:05\u202fPM] Ravi: hi", "bracket 2026 23 12 9:41 PM"],
+    ["\u200e[23/12/2026, 21:41:05] Ravi: hi", "bracket 2026 23 12 21:41"],
+    ["[2026/12/23 下午9:41:05] Ravi: hi", "bracket 2026 12 23 下午 9:41"],
+  ];
+  for (const [line, want] of heads) {
+    const h = readHeader(line);
+    check(`reads "${line}"`, h && `${h.style} ${h.year} ${h.first} ${h.second} ${h.time}` === want && line.slice(h.end) === "Ravi: hi", JSON.stringify(h));
+  }
+  for (const line of ["31/02/2026, 10:00 - Ravi: hi", "23/12/2026 10:15 meeting - Ravi: hi", "[23/12/26, 9:41 - Ravi: hi", "23/12/26, 9:75 - Ravi: hi", "12 people - Ravi: hi", ""]) check(`"${line}" starts no message`, readHeader(line) === null);
+
+  const android = parseChat(
+    [
+      "05/10/2026, 09:31 - Messages and calls are end-to-end encrypted. Tap to learn more.",
+      '05/10/2026, 09:32 - Anjali changed the subject from "Trip" to "Trip: day 2"',
+      "05/10/2026, 09:33 - Anjali: first: line",
+      "second line",
+      "",
+      "13/10/2026, 10:00 not a header",
+      "05/10/2026, 09:34 - +91 90000 00001: IMG-20261005-WA0003.jpg (file attached)",
+      "a caption",
+      "05/10/2026, 09:35 - Ravi: <Media omitted>",
+      "05/10/2026, 09:36 - Ravi: This message was deleted",
+      "05/10/2026, 09:37 - Ravi: done <This message was edited>",
+      "05/10/2026, 09:38 - Ravi: notes (draft).txt (see below)",
+      "05/10/2026, 09:39 - Ravi: bill.pdf (ఫైల్ జోడించబడింది)",
+    ].join("\r\n"),
+    { fileNames: ["bill.pdf"] },
+  );
+  const a = android.messages;
+  check("Android: one message per header", a.length === 9, String(a.length));
+  check("Android: notices have no sender, even with a colon in a quoted name", a[0].system && a[1].system && a[1].items[0].text.endsWith('"Trip: day 2"'));
+  check("Android: line breaks and look-alike lines stay in the message", a[2].items[0].text === "first: line\nsecond line\n\n13/10/2026, 10:00 not a header", JSON.stringify(a[2].items));
+  check("Android: attachment with its caption", a[3].sender === "+91 90000 00001" && a[3].items[0].type === "photo" && a[3].items[1].text === "a caption");
+  check("Android: media left out", a[4].items[0].kind === "omitted");
+  check("Android: deleted message", a[5].items[0].kind === "deleted");
+  check("Android: edited message", a[6].edited && a[6].items[0].text === "done");
+  check("Android: words in brackets after a file name aren't an attachment", a[7].items[0].kind === "text");
+  check("Android: attachment wording in another language", a[8].items[0].kind === "file" && a[8].items[0].name === "bill.pdf");
+
+  const iphone = parseChat(
+    [
+      '[05/10/26, 9:30:02\u202fAM] Trip: \u200eAnjali created group "Trip"',
+      "\u200e[05/10/26, 9:31:02\u202fAM] ~\u202fRavi: \u200e<attached: 00000012-PHOTO-2026-10-05-09-31-02.jpg>",
+      "[05/10/26, 9:32:02\u202fAM] Ravi: two \u200e<attached: 00000013-PHOTO-2026-10-05-09-32-02.jpg> \u200e<attached: 00000014-VIDEO-2026-10-05-09-32-02.mp4>",
+      "[05/10/26, 9:33:02\u202fAM] Ravi: \u200eimage omitted",
+      "[05/10/26, 9:34:02\u202fAM] Ravi: Menu.pdf • \u200e3 pages \u200edocument omitted",
+      "[05/10/26, 9:35:02\u202fAM] Ravi: image omitted",
+      "[05/10/26, 9:36:02\u202fAM] Ravi: \u200eMissed voice call. \u200eTap to call back",
+      "[05/10/26, 9:37:02\u202fAM] Ravi: \u200eYou deleted this message.",
+      "[05/10/26, 9:38:02\u202fAM] Ravi: ok\u200e <This message was edited>",
+      "[05/10/26, 9:39:02\u202fAM] Ravi: a <b> c",
+    ].join("\n"),
+    { title: "Trip" },
+  );
+  const b = iphone.messages;
+  check("iPhone: one message per header", b.length === 10, String(b.length));
+  check("iPhone: a notice under the group's name has no sender", b[0].system && !iphone.people.has("Trip"));
+  check("iPhone: attachment, and the ~ before unsaved names is dropped", b[1].sender === "Ravi" && b[1].items[0].kind === "file");
+  check("iPhone: text and two attachments in one message", b[2].items.map((i) => i.type || i.text).join() === "two,photo,video", JSON.stringify(b[2].items));
+  check("iPhone: photo left out", b[3].items[0].label === "Photo");
+  check("iPhone: document left out keeps its name", b[4].items[0].label === "Document" && b[4].items[0].name === "Menu.pdf", JSON.stringify(b[4].items));
+  check("iPhone: typing the same words stays a message", b[5].items[0].kind === "text");
+  check("iPhone: a call keeps its sender", b[6].notice && b[6].sender === "Ravi");
+  check("iPhone: deleted message", b[7].items[0].kind === "deleted");
+  check("iPhone: edited message", b[8].edited && b[8].items[0].text === "ok", JSON.stringify(b[8]));
+  check("iPhone: typed angle brackets stay", b[9].items[0].text === "a <b> c");
+
+  const flood = [" ".repeat(60000), "\n".repeat(60000), "<".repeat(60000), "\u200e".repeat(60000), "a.b (".repeat(12000), "x ".repeat(30000)];
+  const began = performance.now();
+  parseChat(flood.map((text) => `05/10/2026, 09:31 - Ravi: a${text}b`).join("\n"));
+  check("very long messages don't stall the reader", performance.now() - began < 1500, `${Math.round(performance.now() - began)} ms`);
+  const accents = parseChat("05/10/2026, 09:31 - Ravi: re\u0301sume\u0301.pdf (joint)", { fileNames: ["r\u00e9sum\u00e9.pdf"] }).messages[0];
+  check("file names match however their accents are stored", accents.items[0].kind === "file");
+
+  const on = (...days) => parseChat(days.map((d) => `${d}, 10:00 - Ravi: hi`).join("\n")).messages;
+  const order = (messages, today) => JSON.stringify(Object.values(dateOrder(messages, today)));
+  check("date order: a day over 12 in first place", order(on("03/04/2026", "23/04/2026")) === '["dmy","days"]');
+  check("date order: a day over 12 in second place", order(on("4/3/26", "4/23/26")) === '["mdy","days"]');
+  check("date order: year first", order(on("2026-04-03")) === '["ymd","year"]');
+  check("date order: asks when both readings fit", order(on("03/04/2026", "04/05/2026")) === '[null,"unclear"]');
+  check("date order: asks when the export contradicts itself", order(on("23/04/2026", "04/23/2026")) === '[null,"mixed"]');
+  check("date order: nothing to ask when both readings are the same day", order(on("04/04/2026")) === '["dmy","same"]');
+  check("date order: messages run forwards", order(on("01/12/2026", "02/11/2026")) === '["mdy","sequence"]', order(on("01/12/2026", "02/11/2026")));
+  check("date order: nothing is in the future", order(on("05/12/2026"), 20261020) === '["mdy","future"]');
+  check("date order: file names settle it", order(parseChat("03/04/2026, 10:00 - Ravi: IMG-20260403-WA0001.jpg (file attached)").messages) === '["dmy","files"]');
+  check("days are worked out in the chosen order", dayOf(on("03/04/2026")[0], "dmy") === 20260403 && dayOf(on("03/04/2026")[0], "mdy") === 20260304);
+
+  check("chat name from the Android file", chatTitle(["WhatsApp Chat with Family 🏡.txt", "x.zip"]) === "Family 🏡");
+  check("chat name from the iPhone ZIP", chatTitle(["_chat.txt", "WhatsApp Chat - Trip (1).zip"]) === "Trip");
+  check("file kinds", ["a.JPG", "STK-1.webp", "PTT-1.opus", "a.mp3", "a.mp4", "a.vcf", "a.xlsx"].map(fileType).join() === "photo,sticker,voice,audio,video,contact,document");
+});
+
+const { crc32: zipCrc } = await importModule("assets/js/zip.js");
+const canInflate = (() => {
+  try {
+    return Boolean(new DecompressionStream("deflate-raw"));
+  } catch {
+    return false;
+  }
+})();
+
+function testZip(files, { count = files.length, cut = 0 } = {}) {
+  const parts = [];
+  const directory = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = Buffer.from(f.name);
+    const method = f.method ?? (canInflate ? 8 : 0);
+    const data = method === 0 ? Buffer.from(f.data) : zlib.deflateRawSync(Buffer.from(f.data));
+    const fields = Buffer.alloc(26);
+    fields.writeUInt16LE(20, 0);
+    fields.writeUInt16LE(f.flags || 0x800, 2);
+    fields.writeUInt16LE(method, 4);
+    fields.writeUInt32LE(f.crc ?? zipCrc(Buffer.from(f.data)), 10);
+    fields.writeUInt32LE(data.length, 14);
+    fields.writeUInt32LE(f.size ?? f.data.length, 18);
+    fields.writeUInt16LE(name.length, 22);
+    parts.push(Buffer.from("PK\x03\x04"), fields, name, data);
+    const tail = Buffer.alloc(14);
+    tail.writeUInt32LE(offset, 10);
+    directory.push(Buffer.from("PK\x01\x02\x14\x00", "latin1"), fields, tail, name);
+    offset += 30 + name.length + data.length;
+  }
+  const dir = Buffer.concat(directory);
+  const end = Buffer.alloc(22);
+  end.write("PK\x05\x06", "latin1");
+  end.writeUInt16LE(count, 8);
+  end.writeUInt16LE(count, 10);
+  end.writeUInt32LE(dir.length, 12);
+  end.writeUInt32LE(offset, 16);
+  const all = Buffer.concat([...parts, dir, end]);
+  return new Blob([all.subarray(0, all.length - cut)]);
+}
+
+await section("ZIP reader", async () => {
+  const { isZip, readZip, readEntry } = await importModule("tools/whatsapp-chat-pdf/zip-reader.js");
+  const code = async (fn) => {
+    try {
+      await fn();
+      return "ok";
+    } catch (err) {
+      return err.code || String(err);
+    }
+  };
+  const text = "hello ".repeat(500);
+  const good = testZip([{ name: "_chat.txt", data: Buffer.from(text) }, { name: "media/ఫోటో.jpg", data: ascii("abc"), method: 0 }, { name: "__MACOSX/._chat.txt", data: ascii("x") }, { name: "media/", data: ascii(""), method: 0 }]);
+  const entries = await readZip(good);
+  check("lists files, not folders or Mac extras", entries.map((e) => e.name).join() === "_chat.txt,ఫోటో.jpg");
+  check("unpacks a compressed file", Buffer.from(await readEntry(good, entries[0], 1e6)).toString() === text);
+  check("copies a stored file", Buffer.from(await readEntry(good, entries[1], 1e6)).toString() === "abc");
+  check("tells a ZIP from text", (await isZip(good)) && !(await isZip(new Blob(["PKhello"]))));
+  const { makeZip } = await importModule("assets/js/zip.js");
+  const own = await makeZip([{ name: "a.txt", bytes: ascii("hello") }]);
+  check("reads the site's own ZIPs", Buffer.from(await readEntry(own, (await readZip(own))[0], 100)).toString() === "hello");
+  check("refuses a file over the limit", (await code(() => readEntry(good, entries[0], 100))) === "zipTooBig");
+  check("refuses a cut-off ZIP", (await code(() => readZip(testZip([{ name: "a.txt", data: ascii("abc") }], { cut: 5 })))) === "zipDamaged");
+  check("refuses a wrong file count", (await code(() => readZip(testZip([{ name: "a.txt", data: ascii("abc") }], { count: 9 })))) === "zipDamaged");
+  const read = async (file) => {
+    const zip = testZip([{ name: "a.txt", data: ascii(text), ...file }]);
+    return code(async () => readEntry(zip, (await readZip(zip))[0], 1e6));
+  };
+  check("refuses a file that unpacks to more than it says", (await read({ size: 10 })) === "zipDamaged");
+  check("refuses a file that unpacks to less than it says", (await read({ size: 5000 })) === "zipDamaged");
+  check("refuses a wrong checksum", (await read({ crc: 1 })) === "zipDamaged");
+  check("says when a file has a password", (await read({ flags: 0x801 })) === "zipLocked");
+  check("says when the compression is unknown", (await read({ method: 12 })) === "zipMethod");
+  check("refuses an empty file", (await code(() => readZip(new Blob([])))) === "zipDamaged");
+});
+
+const fakeDrawer = () => ({
+  shape: (text) => {
+    const width = 40 * [...text].length + 8;
+    const alpha = new Uint8Array(width * 100);
+    for (let y = 10; y < 90; y++) for (let x = 4; x < width - 4; x++) if (y < 30 || y > 70 || x % 40 > 10) alpha[y * width + x] = 255;
+    return { alpha, width, height: 100, left: 4, baseline: 80, advance: (width - 8) / 128 };
+  },
+  emoji: () => ({ rgb: new Uint8Array(72 * 72 * 3).fill(200), alpha: new Uint8Array(72 * 72).fill(255), size: 72 }),
+});
+
+await section("WhatsApp chat text shapes", async () => {
+  const { clusters, trace, latinCode } = await importModule("tools/whatsapp-chat-pdf/glyphs.js");
+  const split = (text) => clusters(text).map((c) => (c.emoji ? `(${c.text})` : c.text)).join("|");
+  check("Telugu joins stay whole", split("శ్రీకాకుళం") === "శ్రీ|కా|కు|ళం", split("శ్రీకాకుళం"));
+  check("Hindi joins stay whole", split("विद्यार्थी") === "वि|द्या|र्थी", split("विद्यार्थी"));
+  check("Arabic words stay whole", split("مرحبا!") === "مرحبا|!", split("مرحبا!"));
+  check("emoji families, flags, skin tones and keycaps stay whole", split("👨‍👩‍👧🇮🇳👍🏽1️⃣❤️a") === "(👨‍👩‍👧)|(🇮🇳)|(👍🏽)|(1️⃣)|(❤️)|a", split("👨‍👩‍👧🇮🇳👍🏽1️⃣❤️a"));
+  check("plain symbols and digits aren't emoji", split("©™12#") === "©|™|1|2|#", split("©™12#"));
+  check("Windows-1252 codes", latinCode("A") === 65 && latinCode("€") === 128 && latinCode("’") === 146 && latinCode("é") === 233 && latinCode("₹") === 0);
+
+  const alpha = new Uint8Array(20 * 20);
+  for (let y = 4; y < 16; y++) for (let x = 4; x < 16; x++) if (x < 8 || x > 11 || y < 8 || y > 11) alpha[y * 20 + x] = 255;
+  const { path: shape, box } = trace({ alpha, width: 20, height: 20, left: 0, baseline: 20 });
+  const area = shape.split("h").map((loop) => {
+    const p = [...loop.matchAll(/(-?\d+) (-?\d+) [ml]/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    return p.reduce((n, [x, y], i) => n + x * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * y, 0) / 2;
+  }).filter(Boolean);
+  check("a ring is traced as an outline and a hole turning the other way", area.length === 2 && area[0] * area[1] < 0, area.join());
+  check("the traced size matches the drawing", box.join() === "0,0,125,125", box.join());
+});
+
+await section("WhatsApp chat PDF", async () => {
+  const { buildChatPdf, breakLines, visualOrder, formatDay } = await importModule("tools/whatsapp-chat-pdf/chat-pdf.js");
+  const { parseChat } = await importModule("tools/whatsapp-chat-pdf/chat-parser.js");
+  const q = await loadWorker("tools/pdf-size-reducer/compress-worker.js", await cachedEngine()).qpdf();
+  const messages = parseChat(
+    [
+      "05/10/2026, 09:31 - Anjali: Good (morning) \\ é €5",
+      "05/10/2026, 09:32 - Ravi: శ్రీ శ్రీ నమస్తే 😀 مرحبا",
+      "05/10/2026, 09:33 - Ravi: IMG-20261005-WA0003.jpg (file attached)",
+      "05/10/2026, 09:34 - Ravi: IMG-20261005-WA0004.jpg (file attached)",
+      "05/10/2026, 09:35 - Ravi: PTT-20261005-WA0005.opus (file attached)",
+      ...Array.from({ length: 200 }, (_, i) => `${String(6 + Math.floor(i / 20)).padStart(2, "0")}/11/2026, 10:${String(i % 60).padStart(2, "0")} - Anjali: message ${i}`),
+    ].join("\n"),
+  ).messages;
+  const make = (settings = {}) =>
+    buildChatPdf({
+      title: "Trip 🏖️",
+      messages,
+      order: "dmy",
+      settings: { from: 0, to: 99999999, photos: "normal", page: "a4", ...settings },
+      drawer: fakeDrawer(),
+      hasFile: (name) => name !== "PTT-20261005-WA0005.opus",
+      loadPhoto: async (name) => (name.includes("0003") ? { jpeg: fixture("exif.jpg"), width: 60, height: 40 } : null),
+      now: new Date(Date.UTC(2026, 11, 23)),
+    });
+  const made = await make();
+  const bytes = new Uint8Array(await made.blob.arrayBuffer());
+  check("counts photos, unreadable photos and files not in the export", made.photos === 1 && made.failed === 1 && made.missing === 1 && made.messages === 205, JSON.stringify(made));
+  q.FS.writeFile("/chat.pdf", bytes);
+  check("qpdf finds nothing wrong with the PDF", q.callMain(["--check", "/chat.pdf"]) === 0);
+  const { json, obj, data } = dumpPdf(q, bytes);
+  check("page count", json.pages.length === made.pages && made.pages > 2, String(made.pages));
+  const pageText = json.pages.map((p) => p.contents.map(data).join("\n"));
+  const plain = (ops) => [...ops.matchAll(/\/(\w+) [\d.]+ Tf|<([0-9A-F]+)> Tj/g)].reduce((s, m) => (m[1] ? { ...s, font: m[1] } : { ...s, out: s.out + (s.font === "F1" || s.font === "F2" ? Buffer.from(m[2], "hex").toString("latin1") : "") + "\n" }), { font: "", out: "" }).out;
+  check("Latin text is ordinary text", plain(pageText[0]).includes("Good (morning) \\ \u00e9 \u00805"), plain(pageText[0]).slice(0, 300));
+  check("dates are written out", plain(pageText[0]).includes("Monday, 5 October 2026"));
+  check("every page is numbered", pageText.every((t, i) => plain(t).includes(`Page ${i + 1} of ${made.pages}`)));
+  check("a name is repeated at the top of a new page", plain(pageText[1]).slice(0, 200).includes("Anjali"), plain(pageText[1]).slice(0, 200));
+  const maps = Object.keys(json.qpdf[1]).map((k) => data(k.slice(4))).filter((d) => d && d.includes("begincmap")).join("\n");
+  const code = (text) => [...Array(text.length).keys()].map((i) => text.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0")).join("");
+  check("a repeated letter is stored once and can be searched", maps.split(`<${code("శ్రీ")}>`).length === 2);
+  check("emoji can be searched", maps.includes(`<${code("😀")}>`));
+  check("right-to-left words are stored the way PDF apps expect", maps.includes(`<${code([..."مرحبا"].reverse().join(""))}>`));
+  const root = obj(json.qpdf[1].trailer.value["/Root"]);
+  check("bookmarks by month", obj(root["/Outlines"])["/Count"] === 2, JSON.stringify(obj(root["/Outlines"])));
+  const pinned = buildChatPdf({
+    title: "Trip",
+    messages: parseChat([...Array.from({ length: 34 }, (_, i) => `05/10/2026, 10:${10 + i} - Ravi: message ${i}`), "05/10/2026, 11:00 - Anjali: IMG-1.jpg (file attached)"].join("\n")).messages,
+    order: "dmy",
+    settings: { from: 0, to: 99999999, photos: "normal", page: "a4" },
+    drawer: fakeDrawer(),
+    loadPhoto: async () => ({ jpeg: fixture("exif.jpg"), width: 900, height: 1200 }),
+  });
+  const last = dumpPdf(q, new Uint8Array(await (await pinned).blob.arrayBuffer()));
+  const lastPages = last.json.pages.map((p) => plain(last.data(p.contents[0])));
+  check("a name moves to the next page with its photo", lastPages.length === 2 && !lastPages[0].slice(120).includes("Anjali\n") && lastPages[1].split("Anjali\n").length === 2, JSON.stringify(lastPages.map((t) => t.slice(-60))));
+  const small = await make({ from: 20261107, to: 20261107, page: "letter", photos: "none" });
+  check("the date range is kept to", small.messages === 20 && small.pages === 1 && small.photos === 0);
+  check("a range with no messages makes no PDF", (await make({ from: 20270101 })).empty === true);
+  check("day names", formatDay(20260301, true) === "Sunday, 1 March 2026" && formatDay(20261223, true) === "Wednesday, 23 December 2026");
+
+  const units = (text) => [...text].map((ch) => ({ font: "F1", code: ch.charCodeAt(0) & 255, width: 0.5, top: 0.7, bottom: -0.2 }));
+  const wrapped = breakLines("aa bb cc\n\ndddddddddddd", 10, 30, units).map((l) => l.words.map((w) => String.fromCharCode(...w.units.map((u) => u.code))).join(" "));
+  check("wraps at spaces, keeps blank lines and cuts a long word", wrapped.join("/") === "aa bb/cc//dddddd/dddddd", wrapped.join("/"));
+  const bidi = (list) => visualOrder(list.map(([id, dir]) => ({ id, dir }))).map((w) => w.id).join("");
+  check("a right-to-left line is laid out from the right", bidi([["1", "R"], ["2", "R"], ["3", ""], ["4", "L"], ["5", "L"], ["6", "R"]]) === "645321", bidi([["1", "R"], ["2", "R"], ["3", ""], ["4", "L"], ["5", "L"], ["6", "R"]]));
+  check("right-to-left words inside a left-to-right line", bidi([["1", "L"], ["2", "R"], ["3", "R"], ["4", "L"]]) === "1324");
+});
+
+await section("WhatsApp chat worker", async () => {
+  const replies = [];
+  class Canvas {
+    constructor(w, h) {
+      Object.assign(this, { width: w, height: h });
+    }
+    getContext() {
+      return {
+        measureText: (t) => ({ width: 60 * t.length, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 60 * t.length, actualBoundingBoxAscent: 90, actualBoundingBoxDescent: 20 }),
+        getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }),
+        clearRect() {}, fillRect() {}, fillText() {}, drawImage() {}, save() {}, restore() {}, translate() {}, scale() {},
+      };
+    }
+    async convertToBlob() {
+      return new Blob([fixture("exif.jpg")], { type: "image/jpeg" });
+    }
+  }
+  globalThis.self = { postMessage: (m) => replies.push(m) };
+  globalThis.OffscreenCanvas = Canvas;
+  globalThis.createImageBitmap = async (blob) => {
+    if (blob.size < 10) throw new Error("not an image");
+    return { width: 60, height: 40, close() {} };
+  };
+  try {
+    await importModule("tools/whatsapp-chat-pdf/chat-worker.js");
+    let id = 0;
+    const ask = async (payload) => {
+      await self.onmessage({ data: { id: ++id, today: 20261223, ...payload } });
+      return replies.filter((r) => r.id === id && !("progress" in r))[0];
+    };
+    const file = (blob, name) => Object.assign(new Blob([blob]), { name });
+    const chat = "03/04/2026, 10:00 - Ravi: నమస్తే\n03/04/2026, 10:01 - Ravi: IMG-1.jpg (file attached)\n03/04/2026, 10:02 - Anjali: IMG-2.jpg (file attached)\n";
+    const zip = file(testZip([{ name: "notes.txt", data: ascii("shopping list, much longer than the chat itself ".repeat(20)) }, { name: "WhatsApp Chat with Ravi.txt", data: Buffer.from(chat) }, { name: "IMG-1.jpg", data: fixture("exif.jpg") }, { name: "img-2.JPG", data: ascii("bad") }]), "export.zip");
+    const seen = await ask({ type: "read", files: [zip], key: 1 });
+    check("reads a ZIP and finds the chat among other text files", seen.ok && seen.title === "Ravi" && seen.messages === 3 && seen.people === 2 && seen.photos === 2, JSON.stringify(seen));
+    check("asks for the date order when the chat doesn't settle it", seen.order === null && seen.example.first === 3 && seen.days.dmy[0] === 20260403 && seen.days.mdy[0] === 20260304);
+    const made = await ask({ type: "make", files: [zip], key: 1, settings: { order: "mdy", from: 20260304, to: 20260304, photos: "normal", page: "a4" } });
+    check("makes a PDF with the good photo and names the broken one", made.ok && made.photos === 1 && made.failed === 1 && made.blob.size > 1000, JSON.stringify(made));
+    check("a ZIP without a chat is refused", (await ask({ type: "read", files: [file(testZip([{ name: "a.jpg", data: ascii("abc") }]), "a.zip")], key: 2 })).error === "noText");
+    check("a text file that isn't a chat is refused", (await ask({ type: "read", files: [file("hello\nworld", "a.txt")], key: 3 })).error === "notChat");
+    check("a damaged ZIP is refused", (await ask({ type: "read", files: [file(testZip([{ name: "a.txt", data: Buffer.from(chat) }], { cut: 8 }), "a.zip")], key: 4 })).error === "zipDamaged");
+    check("a bare TXT works", (await ask({ type: "read", files: [file(chat, "_chat.txt")], key: 5 })).messages === 3);
+  } finally {
+    delete globalThis.self;
+    delete globalThis.OffscreenCanvas;
+    delete globalThis.createImageBitmap;
+  }
+});
+
 await section("Image sniffing", async () => {
   const { sniffImage, capSize, MAX_PIXELS } = await importModule("assets/js/codecs.js");
   check("JPEG", sniffImage(fixture("exif.jpg")).kind === "jpeg");
