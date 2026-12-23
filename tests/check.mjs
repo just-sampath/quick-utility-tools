@@ -1013,7 +1013,7 @@ await section("Bank Statement to Excel", async () => {
   const second = B.sbi({ account: "00000099988877766", data: B.sampleRows(9, { opening: 900, start: "2026-05-01" }), doc: two.doc });
   const both = parse(two);
   check("two accounts are kept apart", both.accounts.length === 2 && both.accounts.every((a) => a.status === "ok") && same(both.accounts[0], two.data.rows) && same(both.accounts[1], second.data.rows)
-    && both.accounts.every((a) => a.rows[0].description === "TO TRANSFER- UPI/DR/612300000000/ANANYA STORES /TEST/sample0@okbank/Payment"));
+    && both.accounts.every((a) => a.rows.every((r, i) => r.description.endsWith(two.data.rows[i].lines.join(" ")))));
   check("accounts are named by their last digits", S.accountName(both.accounts[1]) === "Account ending 7766");
 
   const holed = B.sbi({ count: 60 });

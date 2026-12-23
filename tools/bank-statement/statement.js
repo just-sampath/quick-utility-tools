@@ -628,6 +628,11 @@ function isContinuation(entry) {
   return !STOP_LINE.test(entry.line.text) && !END_LINE.test(entry.line.text);
 }
 
+function isLetterhead(entry, table) {
+  const first = entry.cells.desc?.[0];
+  return table.furniture.has(entry.line) && !(first && table.textEdge !== null && Math.abs(first.x0 - table.textEdge) < 2);
+}
+
 function pairAnchors(entries) {
   const anchors = [];
   const only = { date: [], money: [] };
@@ -698,14 +703,14 @@ function attachText(pages, table) {
     p.head = [];
     let y = anchors[0].top;
     for (const e of free.filter((v) => v.y < anchors[0].top).reverse()) {
-      if (y - e.y > reach || !isContinuation(e) || table.furniture.has(e.line)) break;
+      if (y - e.y > reach || !isContinuation(e) || isLetterhead(e, table)) break;
       p.head.unshift(e);
       y = e.y;
     }
     p.tail = [];
     y = anchors.at(-1).bottom;
     for (const e of free.filter((v) => v.y > anchors.at(-1).bottom)) {
-      if (e.y - y > reach || !isContinuation(e) || table.furniture.has(e.line)) break;
+      if (e.y - y > reach || !isContinuation(e) || isLetterhead(e, table)) break;
       p.tail.push(e);
       y = e.y;
     }
@@ -1115,6 +1120,7 @@ function sameColumns(a, b) {
 
 function buildTable(table, money, map) {
   const bounds = columnBounds(table, money, map);
+  table.textEdge = bounds.edges[table.cols.findIndex((c) => c.kind === "desc")] ?? null;
   const byPage = new Map();
   for (const line of table.lines) {
     const entry = readLine(line, table, money, map, bounds);
