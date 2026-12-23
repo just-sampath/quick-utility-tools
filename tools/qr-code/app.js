@@ -25,7 +25,7 @@ const ERRORS = {
   ...DECODE_ERRORS,
   decode: "Couldn't open this file as a picture. Choose a JPG, PNG, WebP or HEIC.",
   engine: "Couldn't download the code reader. Check your connection and try again.",
-  long: "That's too much for one QR code. Shorten it, or choose a lower damage protection.",
+  long: "That's too much for one QR code. Make it shorter. Standard damage protection has room for the most.",
   unreadable: "The finished code didn't read back correctly, so it isn't offered. Change the damage protection and try again.",
 };
 const NOT_FOUND = "No QR code found. Try a sharper picture with the whole code in it, including the white edge around it.";
