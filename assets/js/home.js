@@ -60,8 +60,11 @@ function setFilter(next) {
   applyFilters();
 }
 
+const allCards = sections.flatMap((section) => section.cards);
 for (const pill of pills) {
-  pill.addEventListener("click", () => setFilter(pill.dataset.filter));
+  const { filter } = pill.dataset;
+  pill.querySelector(".pill-count").textContent = String(allCards.filter((card) => filter === "all" || card.category === filter).length);
+  pill.addEventListener("click", () => setFilter(filter));
 }
 
 searchInput.addEventListener("input", applyFilters);
