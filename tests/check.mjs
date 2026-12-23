@@ -1202,6 +1202,87 @@ async function longPdf(count) {
   return new Uint8Array(await pdf.finish(catalogId, infoId).arrayBuffer());
 }
 
+async function formPdf({ page = "", acro = "", extra = null, bare = false } = {}) {
+  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const pdf = createPdf();
+  const ids = Object.fromEntries(["catalog", "pages", "page", "content", "font", "acro", "info", "on", "off", "name", "code", "notes", "agree", "bare", "group", "red", "blue", "state", "langs", "total", "fixed", "locked"].map((k) => [k, pdf.reserve()]));
+  const text = (s) => new TextEncoder().encode(s);
+  const widget = (id, rect, body) => pdf.object(id, `<< /Type /Annot /Subtype /Widget /F 4 /Rect [${rect}] ${body.includes("/DA") ? "" : "/DA (/Helv 11 Tf 0 g)"} ${body} >>`);
+  const look = "/Type /XObject /Subtype /Form /BBox [0 0 14 14]";
+  pdf.object(ids.on, look, text("0 0 14 14 re f"));
+  pdf.object(ids.off, look, text("0 0 14 14 re S"));
+  pdf.object(ids.fixed, "/Type /XObject /Subtype /Form /BBox [0 0 100 20]", text("0 0 100 20 re S"));
+  pdf.object(ids.font, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>");
+  widget(ids.name, "50 700 250 720", "/FT /Tx /T (name) /TU (Full name) /Ff 2 /DA (/Tb 12 Tf 1 0 0 rg)");
+  widget(ids.code, "50 660 170 680", "/FT /Tx /T (code) /Ff 16777216 /MaxLen 6 /MK << /BC [0] >>");
+  widget(ids.notes, "50 560 250 640", "/FT /Tx /T (notes) /Ff 4096 /V (first\\rsecond)");
+  widget(ids.agree, "50 520 64 534", `/FT /Btn /T (agree) /AS /Off /AP << /N << /Ja#20so ${ids.on} 0 R /Off ${ids.off} 0 R >> >>`);
+  widget(ids.bare, "90 520 104 534", "/FT /Btn /T (bare) /AS /Off /MK << /BC [0] /CA (8) >> /AP << /N << /Yes << >> >> >>");
+  pdf.object(ids.group, `<< /FT /Btn /Ff 49152 /T (color) /Kids [${ids.red} 0 R ${ids.blue} 0 R] >>`);
+  widget(ids.red, "50 480 64 494", `/Parent ${ids.group} 0 R /AS /Off /AP << /N << /R ${ids.on} 0 R >> >>`);
+  widget(ids.blue, "90 480 104 494", `/Parent ${ids.group} 0 R /AS /Off /AP << /N << /B ${ids.on} 0 R >> >>`);
+  widget(ids.state, "50 440 200 460", "/FT /Ch /T (state) /Ff 131072 /Opt [[(AP) (Andhra Pradesh)] [(TS) (Telangana)]]");
+  widget(ids.langs, "50 360 200 420", "/FT /Ch /T (langs) /Ff 2097152 /Opt [(Telugu) (Hindi) (Tamil)]");
+  widget(ids.total, "50 320 150 340", "/FT /Tx /T (total) /Ff 1 /AA << /C << /S /JavaScript /JS (1) >> >> /MK << /R 90 >>");
+  widget(ids.locked, "50 280 150 300", `/FT /Tx /T (ref) /Ff 1 /V (REF) /AP << /N ${ids.fixed} 0 R >>`);
+  const kids = bare ? "" : [ids.name, ids.code, ids.notes, ids.agree, ids.bare, ids.group, ids.state, ids.langs, ids.total, ids.locked].map((n) => `${n} 0 R`).join(" ");
+  const annots = bare ? "" : [ids.name, ids.code, ids.notes, ids.agree, ids.bare, ids.red, ids.blue, ids.state, ids.langs, ids.total, ids.locked].map((n) => `${n} 0 R`).join(" ");
+  const more = extra ? extra(pdf, widget) : { fields: "", annots: "" };
+  pdf.object(ids.content, "", text("q 0.5 0 0 0.5 0 0 cm (q ) Tj 10 10 50 50 re f"));
+  pdf.object(ids.page, `<< /Type /Page /Parent ${ids.pages} 0 R /Contents ${ids.content} 0 R /Annots [${annots} ${more.annots}] ${page} >>`);
+  pdf.object(ids.pages, `<< /Type /Pages /Count 1 /Kids [${ids.page} 0 R] /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${ids.font} 0 R >> >> >>`);
+  pdf.object(ids.acro, `<< /Fields [${kids} ${more.fields}] /DR << /Font << /Tb ${ids.font} 0 R >> >> ${acro} >>`);
+  pdf.object(ids.catalog, `<< /Type /Catalog /Pages ${ids.pages} 0 R /AcroForm ${ids.acro} 0 R >>`);
+  pdf.object(ids.info, "<< /Producer (Quick Utility Tools) >>");
+  return new Uint8Array(await pdf.finish(ids.catalog, ids.info).arrayBuffer());
+}
+
+function packedFormPdf() {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 612 792] >>",
+    "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R] >>",
+    "<< /Fields [5 0 R 6 0 R] >>",
+    "<< /Type /Annot /Subtype /Widget /FT /Sig /T (sign) /Rect [50 500 250 520] /MK 7 0 R >>",
+    "<< /Type /Annot /Subtype /Widget /FT /Tx /T (second) /Rect [50 600 250 620] >>",
+    "<< /BC [0] >>",
+  ];
+  let out = "%PDF-1.5\n";
+  const rows = [[0, 0, 65535]];
+  [[1, 2, 3], [4, 5, 6, 7]].forEach((ids, group) => {
+    const stream = objects.length + 1 + group;
+    let head = "";
+    let body = "";
+    ids.forEach((id, i) => {
+      head += `${id} ${body.length} `;
+      body += objects[id - 1] + "\n";
+      rows[id] = [2, stream, i];
+    });
+    rows[stream] = [1, out.length, 0];
+    out += `${stream} 0 obj\n<< /Type /ObjStm /N ${ids.length} /First ${head.length} /Length ${head.length + body.length} >>\nstream\n${head}${body}\nendstream\nendobj\n`;
+  });
+  const start = out.length;
+  rows.push([1, start, 0]);
+  const table = rows.map(([type, a, b]) => [type, a, b].map((n, i) => n.toString(16).padStart([2, 8, 4][i], "0")).join("")).join("");
+  out += `${rows.length - 1} 0 obj\n<< /Type /XRef /Size ${rows.length} /W [1 4 2] /Root 1 0 R /Filter /ASCIIHexDecode /Length ${table.length + 1} >>\nstream\n${table}>\nendstream\nendobj\nstartxref\n${start}\n%%EOF\n`;
+  return ascii(out);
+}
+
+function formFacts(q, bytes) {
+  const dump = dumpPdf(q, bytes);
+  const objects = dump.json.qpdf[1];
+  const root = dump.obj(objects.trailer.value["/Root"]);
+  const acro = dump.obj(root["/AcroForm"]) || root["/AcroForm"] || null;
+  const page = dump.obj(dump.json.pages[0].object);
+  const field = (name) => Object.values(objects).map((o) => o.value).find((v) => v?.["/T"] === "u:" + name);
+  const look = (dict) => {
+    const n = dict["/AP"]["/N"];
+    const ref = typeof n === "string" ? n : n[dict["/AS"]];
+    return { dict: dump.obj(ref), ops: dump.data(ref) };
+  };
+  return { dump, root, acro, page, field, look };
+}
+
 async function activePdf() {
   const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
   const pdf = createPdf();
@@ -1286,6 +1367,100 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   });
   const counts = r.ok ? r.results.map((b) => inspectPdf(q, new Uint8Array(b))?.pages.length) : [];
   check("merge, split and extract page counts", counts.join(",") === "6,2,1", counts.join(","));
+
+  {
+    const filler = loadWorker("tools/pdf-form-filler/form-worker.js", engine);
+    filler.ctx.btoa = btoa;
+    filler.ctx.atob = atob;
+    const { planLook, textOps, fontName } = await importModule("tools/pdf-form-filler/form-text.js");
+    const fillForm = async (pdfBytes, answers, options = {}) => {
+      const read = await filler.run({ op: "read", bytes: buf(pdfBytes), password: options.password || "" });
+      const changes = read.fields.flatMap((field) => {
+        const answer = answers[field.key.split(":")[1]];
+        if (field.kind === "check" || field.kind === "radio") return answer ? [{ key: field.key, checked: answer }] : [];
+        if (answer === undefined && !field.stale) return [];
+        const looks = field.widgets.map((w) => {
+          if (answer?.picture) return { ops: "", font: null, image: answer.picture };
+          const plan = planLook(field, w, answer ?? field.value);
+          return { ops: (plan.bars || "") + textOps(plan.lines, plan.size, w.style.color), font: fontName(w.style), image: null, top: plan.top || 0 };
+        });
+        return [{ key: field.key, looks, ...(answer === undefined ? {} : { value: answer.text ?? answer }) }];
+      });
+      const out = await filler.run({ op: "fill", bytes: buf(pdfBytes), password: options.password || "", changes, lock: Boolean(options.lock) });
+      return { read, out, bytes: out.ok ? new Uint8Array(out.bytes) : null };
+    };
+    const answers = { name: "Zoë €5", code: "533101", notes: "one\ntwo", agree: [true], bare: [true], color: [false, true], state: "TS", langs: ["Hindi", "Tamil"], total: "750" };
+    const form = await formPdf();
+    const filled = await fillForm(form, answers);
+    const kinds = filled.read.fields.map((f) => `${f.key}${f.locked ? "!" : ""}`).join(" ");
+    check("form filler finds every kind of field and keeps a drawn read-only one on the page", kinds === "text:name text:code text:notes check:agree check:bare radio:color combo:state list:langs text:total", kinds);
+    const byKey = Object.fromEntries(filled.read.fields.map((f) => [f.key.split(":")[1], f]));
+    check("form filler reads labels, limits, choices and values", byKey.name.label === "Full name" && byKey.name.required && byKey.code.comb && byKey.code.maxLen === 6 && byKey.notes.value === "first\nsecond" && byKey.state.options[1].text === "Telangana" && byKey.langs.multi, JSON.stringify(byKey.notes));
+    check("form filler reads the form's font, size and color", byKey.name.widgets[0].style.family === "Times" && byKey.name.widgets[0].style.bold && byKey.name.widgets[0].style.size === 12 && byKey.name.widgets[0].style.color.join() === "1,0,0");
+    check("form filler opens a read-only box that a script would have worked out", byKey.total.calculated && !byKey.total.locked && filled.read.calculated === 1 && filled.read.scripts);
+    const background = inspectPdf(q, new Uint8Array(filled.read.background));
+    check("form filler page picture leaves out only the boxes it draws itself", background?.pages[0]["/Annots"].length === 1);
+    let facts = filled.bytes ? formFacts(q, filled.bytes) : null;
+    check("form filler saves a file", Boolean(facts), JSON.stringify(filled.out).slice(0, 200));
+    if (facts) {
+      check("form filler stores text, line breaks and characters outside ASCII", facts.field("name")["/V"] === "b:5a6feb20a035" && facts.field("notes")["/V"] === "u:one\rtwo" && facts.field("code")["/V"] === "u:533101", JSON.stringify([facts.field("name")["/V"], facts.field("notes")["/V"], facts.field("code")["/V"]]));
+      check("form filler draws the answer into the field's own look", facts.look(facts.field("name")).ops.includes("<5a6feb208035> Tj") && facts.look(facts.field("name")).ops.includes("1 0 0 rg /QF 12 Tf"), facts.look(facts.field("name")).ops);
+      check("form filler puts one character in each comb cell", (facts.look(facts.field("code")).ops.match(/ Tj/g) || []).length === 6);
+      check("form filler ticks a box whose state name has a space", facts.field("agree")["/V"] === "/Ja so" && facts.field("agree")["/AS"] === "/Ja so");
+      check("form filler draws a mark for a tick box that has no look of its own", facts.look(facts.field("bare")).ops.includes("(8) Tj"));
+      check("form filler sets one radio button and clears the rest", facts.field("color")["/V"] === "/B" && facts.dump.obj(facts.field("color")["/Kids"][0])["/AS"] === "/Off" && facts.dump.obj(facts.field("color")["/Kids"][1])["/AS"] === "/B");
+      check("form filler saves a choice by its export value and shows its text", facts.field("state")["/V"] === "u:TS" && facts.look(facts.field("state")).ops.includes(Buffer.from("Telangana").toString("hex")));
+      check("form filler saves several list choices with their positions", facts.field("langs")["/V"].join() === "u:Hindi,u:Tamil" && facts.field("langs")["/I"].join() === "1,2" && (facts.look(facts.field("langs")).ops.match(/re f/g) || []).length === 2);
+      check("form filler turns the look of a turned box", facts.look(facts.field("total")).dict["/Matrix"]?.join() === "0,1,-1,0,100,0" && facts.look(facts.field("total")).dict["/BBox"].join() === "0,0,20,100");
+      q.FS.writeFile("/t/filled.pdf", filled.bytes);
+      check("form filler output passes qpdf --check", q.callMain(["--check", "/t/filled.pdf"]) === 0);
+      const again = await filler.run({ op: "read", bytes: buf(filled.bytes), password: "" });
+      const seen = Object.fromEntries(again.fields.map((f) => [f.key.split(":")[1], f]));
+      check("form filler reads its own answers back", seen.name.value === "Zoë €5" && seen.notes.value === "one\ntwo" && seen.agree.widgets[0].checked && !seen.color.widgets[0].checked && seen.color.widgets[1].checked && seen.langs.value.join() === "Hindi,Tamil");
+    }
+    facts = formFacts(q, (await fillForm(packedFormPdf(), { second: "two" })).bytes);
+    check("form filler keeps an answer when the PDF packs its form into an object stream", facts.field("second")["/V"] === "u:two" && facts.look(facts.field("second")).ops.includes("<74776f> Tj"));
+    const picture = { width: 2, height: 1, alpha: zlib.deflateSync(Uint8Array.from([255, 0])), color: zlib.deflateSync(new Uint8Array(6)) };
+    facts = formFacts(q, (await fillForm(form, { name: { text: "సాయి ₹", picture } })).bytes);
+    const drawn = facts.look(facts.field("name"));
+    const image = facts.dump.obj(drawn.dict["/Resources"]["/XObject"]["/QI"]);
+    check("form filler saves other scripts as text plus a picture with see-through edges", facts.field("name")["/V"] === "u:సాయి ₹" && drawn.ops.includes("200 0 0 20 0 0 cm /QI Do") && image["/Width"] === 2 && facts.dump.obj(image["/SMask"])["/ColorSpace"] === "/DeviceGray");
+    const old = await fillForm(await formPdf({ acro: "/NeedAppearances true /XFA (x)" }), {});
+    facts = formFacts(q, old.bytes);
+    check("form filler draws the looks a form left to the reader, and drops its XFA copy", old.read.xfa && !("/NeedAppearances" in facts.acro) && !("/XFA" in facts.acro) && facts.look(facts.field("notes")).ops.includes(Buffer.from("second").toString("hex")) && facts.look(facts.field("ref") || {}).ops.includes(Buffer.from("REF").toString("hex")));
+    const flatForm = await fillForm(form, answers, { lock: true });
+    facts = formFacts(q, flatForm.bytes);
+    const layers = facts.page["/Contents"].map((ref) => facts.dump.data(ref));
+    check("locking removes the form and its boxes", facts.acro === null && facts.page["/Annots"].length === 0);
+    check("locking draws every answer on the page in place", (layers[2].match(/ Do Q/g) || []).length === 10 && layers[2].includes("1 0 0 1 50 700 cm"), JSON.stringify(layers));
+    check("locking closes a page's own unfinished drawing state first", layers[0] === "q\n" && layers[2].startsWith("\nQ\nQ\n") && !layers[2].startsWith("\nQ\nQ\nQ"));
+    check("locking keeps the page's inherited fonts", Boolean(facts.page["/Resources"]["/Font"]?.["/F1"]) && Object.keys(facts.page["/Resources"]["/XObject"]).length === 10);
+    const signature = (value) => (pdf, widget) => {
+      const id = pdf.reserve();
+      widget(id, "300 100 400 140", `/FT /Sig /T (sign) ${value}`);
+      return { fields: `${id} 0 R`, annots: `${id} 0 R` };
+    };
+    r = await filler.run({ op: "read", bytes: buf(await formPdf({ extra: signature("/V << /Type /Sig /Contents <00> >>") })), password: "" });
+    check("form filler notices a signature that is already there", r.ok && r.signed === true && !r.fields.some((f) => f.key.includes("sign")));
+    r = await filler.run({ op: "read", bytes: buf(await formPdf({ extra: signature("") })), password: "" });
+    check("form filler doesn't call an empty signature box a signature", r.ok && r.signed === false);
+    const direct = await formPdf({ extra: () => ({ fields: "", annots: "<< /Type /Annot /Subtype /Widget /FT /Tx /T (loose) /Rect [300 200 400 220] /F 4 >>" }) });
+    facts = formFacts(q, (await fillForm(direct, { loose: "found" })).bytes);
+    check("form filler fills a box that only its page lists", facts.field("loose")?.["/V"] === "u:found");
+    r = await filler.run({ op: "read", bytes: buf(plain), password: "" });
+    check("form filler says when a PDF has no fields", r.ok && !r.usable && !r.dynamic && r.fields.length === 0 && !r.background);
+    r = await filler.run({ op: "read", bytes: buf(await formPdf({ bare: true, acro: "/XFA (x)" })), password: "" });
+    check("form filler recognises a dynamic XFA form", r.ok && !r.usable && r.dynamic);
+    const lockedForm = new Uint8Array((await adder.run({ bytes: buf(form), password: "open", ownerPassword: "" })).bytes);
+    r = await filler.run({ op: "read", bytes: buf(lockedForm), password: "" });
+    check("form filler asks for a password", r.needsPassword === true);
+    r = await filler.run({ op: "read", bytes: buf(lockedForm), password: "no" });
+    check("form filler reports a wrong password", r.wrongPassword === true);
+    const secret = await fillForm(lockedForm, { name: "Kept" }, { password: "open" });
+    check("form filler shows a protected form and keeps its password on the saved copy", inspectPdf(q, new Uint8Array(secret.read.background))?.encrypted === false && inspectPdf(q, secret.bytes) === null && inspectPdf(q, secret.bytes, "open")?.encrypted === true);
+    r = await filler.run({ op: "read", bytes: buf(damaged), password: "" });
+    check("form filler treats a damaged file as damaged", !r.ok && !r.needsPassword && !r.wrongPassword && !r.fatal, JSON.stringify(r));
+  }
 
   r = await organizer.run({ op: "inspect", bytes: buf(plain), password: "" });
   check("organizer lists pages", r.ok && r.pages.length === 3 && r.pages[0].w === 612);
@@ -2128,6 +2303,33 @@ await section("ZIP from files on disk", async () => {
   check("ZIP from blobs lists both files", view.getUint32(end, true) === 0x06054b50 && view.getUint16(end + 10, true) === 2);
   check("ZIP from blobs has the right CRC and size", view.getUint32(14, true) === crc32(ascii("hello")) && view.getUint32(18, true) === 5);
   check("ZIP from blobs keeps the data", new TextDecoder().decode(zip.subarray(35, 40)) === "hello");
+});
+
+await section("Form filler text layout", async () => {
+  const { encodeText, standardMeasure, wrapText, layoutText, layoutList, textOps, planLook } = await importModule("tools/pdf-form-filler/form-text.js");
+  const measure = standardMeasure("Helvetica");
+  check("standard widths match Helvetica", Math.abs(measure("Hello") - 2.278) < 0.001 && Math.abs(standardMeasure("Times-Bold")("W") - 1) < 0.001 && standardMeasure("Courier")("abc").toFixed(1) === "1.8");
+  check("text the standard fonts can't show is refused", encodeText("₹") === null && encodeText("తె") === null && encodeText("Ł") === null && encodeText("\u0081") === null);
+  check("curly quotes, dashes and the euro sign keep their codes", encodeText("€“”–é").join() === "128,147,148,150,233");
+  const lines = wrapText("one two three\n\nabcdefghijkl", 4, (t) => t.length * 0.6);
+  check("long words and empty lines wrap", lines.join("|") === "one|two|three||abcdef|ghijkl", lines.join("|"));
+  const box = { width: 100, height: 20, measure };
+  const fit = layoutText({ ...box, text: "A fairly long answer that has to shrink" });
+  check("automatic size shrinks text to the box", !fit.overflow && fit.size < 7 && measure(fit.lines[0].text) * fit.size <= 96.01);
+  check("fixed size reports text that doesn't fit", layoutText({ ...box, text: "A fairly long answer that has to shrink", size: 12 }).overflow && !layoutText({ ...box, text: "Short", size: 12 }).overflow);
+  const right = layoutText({ ...box, text: "Right", size: 10, align: 2 }).lines[0].x;
+  const middle = layoutText({ ...box, text: "Right", size: 10, align: 1 }).lines[0].x;
+  check("text is placed left, centered or right", Math.abs(right - (98 - measure("Right") * 10)) < 0.01 && Math.abs(middle - (50 - measure("Right") * 5)) < 0.01);
+  const many = layoutText({ ...box, height: 60, text: "word ".repeat(60), multiline: true });
+  check("several lines shrink until they fit and stay in order", !many.overflow && many.size < 12 && many.lines.every((l, i) => !i || l.y < many.lines[i - 1].y) && many.lines.at(-1).y > 0);
+  const cells = layoutText({ ...box, text: "12", size: 10, cells: 4, align: 2 }).lines;
+  check("comb text sits in the middle of its cells", Math.abs(cells[0].x + measure("1") * 5 - 62.5) < 0.01 && Math.abs(cells[1].x + measure("2") * 5 - 87.5) < 0.01);
+  const options = Array.from({ length: 10 }, (_, i) => ({ value: String(i), text: `Row ${i}` }));
+  const list = layoutList({ options, chosen: ["8"], width: 100, height: 50, size: 10 });
+  check("a list scrolls to the chosen row", list.top === 6 && list.lines.some((l) => l.text === "Row 8" && l.y > 0) && (list.bars.match(/re f/g) || []).length === 1, JSON.stringify(list));
+  check("drawn text is hex, so brackets need no escaping", textOps([{ text: "(a)", x: 1, y: 2 }], 9, [0, 0, 0.5]) === "BT 0 0 0.5 rg /QF 9 Tf\n1 0 0 1 1 2 Tm <286129> Tj\nET\n");
+  const combo = planLook({ kind: "combo", options: [{ value: "TS", text: "Telangana" }] }, { width: 100, height: 20, align: 0, borderWidth: 1, style: { family: "Helvetica", bold: false, size: 10, color: [0, 0, 0] } }, "TS");
+  check("a dropdown shows the choice's text, not its code", combo.plain && combo.lines[0].text === "Telangana");
 });
 
 await section("Document Scanner engine", async () => {
