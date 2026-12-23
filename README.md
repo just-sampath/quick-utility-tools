@@ -308,14 +308,19 @@ index.html                     home page with the tool cards
 LICENSE                        MIT License for the code in this repository
 assets/css/style.css           shared styles and theme tokens
 assets/js/common.js            theme toggle, worker job runner, file and status helpers
+assets/js/home.js              home page filter and search
 assets/js/qpdf.js              shared qpdf-wasm loader for PDF workers
 assets/js/pdf-images.js        PDF image finder and resizer shared by the PDF Size Reducer and PDF to Exact Size workers
 assets/js/pdf-extract-images.js PDF picture finder for the PDF Image Extractor: original JPEGs and lossless PNGs
+assets/js/pdf-json.js          readers for qpdf's JSON: text, references and signed files, shared by the PDF workers
+assets/js/pdf-writer.js        small PDF writer shared by the tools that build PDFs from pictures or text
+assets/js/image-metadata.js    reader and remover for details hidden in JPG, PNG and WebP files
+assets/js/jpeg-dpi.js          writes a print resolution (DPI) into a JPG
 assets/js/codecs.js            on-demand image codecs (MozJPEG, WebP, oxipng, image-q, libheif), format sniffing and decode helpers
 assets/js/pdfjs.js             pdf.js loader for pages that draw PDF pages
 assets/js/target-size.js       target size field with KB/MB switch and quick picks
 assets/js/zip.js               small ZIP writer, CRC32 and the "Download all as ZIP" button
-core/pdf/                      page logic shared by the PDF tools: one-file flow, PDF checks, messages
+core/pdf/                      page logic shared by the PDF tools: one-file flow, PDF checks, page lists, messages
 core/image/                    page logic shared by the image tools: file list and batch, format checks, messages
 tools/pdf-password-remover/    tool page, UI script and decrypt worker
 tools/pdf-password-adder/      tool page, UI script and encrypt worker
@@ -330,7 +335,7 @@ tools/pdf-page-organizer/      tool page, UI script and organize worker
 tools/pdf-sign/                tool page, UI script, signing worker, and ink, paper removal and placement helpers
 tools/pdf-metadata-editor/     tool page, UI script and metadata worker
 tools/pdf-safety-check/        tool page, UI script and safety check worker
-tools/images-to-pdf/           tool page, UI script, convert worker and small PDF writer
+tools/images-to-pdf/           tool page, UI script and convert worker
 tools/whatsapp-chat-pdf/       tool page, UI script, chat worker, export parser, ZIP reader, text shapes and PDF layout
 tools/image-size-reducer/      tool page, UI script and compress worker
 tools/image-target-size/       tool page, UI script and target size worker
@@ -339,11 +344,12 @@ tools/passport-photo-sheet/    tool page, UI script, size list, framing, sheet l
 tools/image-crop-rotate/       tool page and UI script (canvas only, no worker)
 tools/exam-photo/              tool page, UI script, form presets, frame geometry, JPG size and check helpers, HEIC worker
 tools/document-scanner/        tool page, UI script, scan worker, geometry/cleanup engine and PDF builder
-tools/image-metadata/          tool page, UI script and metadata parser (no worker)
+tools/image-metadata/          tool page and UI script (no worker)
 tools/extract-text/            tool page, UI script, OCR loader, Tesseract, photo mode and PDF text layer workers
 tools/extract-text/models/     PaddleOCR detection and recognition models (ONNX) used by photo mode
 tools/qr-code/                 tool page, UI script, QR encoder, content checks and reader worker
 tests/check.mjs                dependency-free checks (node tests/check.mjs)
+tests/bank-statements.mjs      made-up bank statements for the checks
 tests/fixtures/                small JPG, PNG and WebP files carrying EXIF and GPS data
 ```
 
