@@ -1,0 +1,52 @@
+<!doctype html><meta charset="utf-8"><title>Test page</title>
+<style>body{margin:0;font:14px system-ui;background:#fff}#bar{padding:6px;display:flex;gap:6px;flex-wrap:wrap}iframe{border:0;display:block}pre{white-space:pre-wrap;margin:6px}canvas{display:block;border:1px solid #ccc;margin:6px}</style>
+<div id="bar"></div><iframe id="f"></iframe><pre id="log"></pre><div id="out"></div>
+<script type="module">
+const Q=new URLSearchParams(location.search);const base=location.pathname.split("/").slice(0,3).join("/");
+const f=document.getElementById("f"),log=(t)=>document.getElementById("log").textContent+=t+"\n";
+f.style.width=(Q.get("w")||412)+"px";f.style.height=(Q.get("h")||860)+"px";if(Q.get("bar")==="0")document.getElementById("bar").hidden=true;
+f.src=`${base}/${Q.get("ref")||"feat/whatsapp-chat-pdf"}/${Q.get("page")||"tools/whatsapp-chat-pdf/index.html"}`;
+await new Promise(r=>f.onload=r);const W=f.contentWindow,D=()=>f.contentDocument;const wait=ms=>new Promise(r=>setTimeout(r,ms));
+if(Q.get("theme"))D().documentElement.dataset.theme=Q.get("theme");
+const {makeZip}=await import(`${base}/feat/whatsapp-chat-pdf/assets/js/zip.js`);
+async function deflateZip(files){const enc=[];for(const x of files)enc.push({name:x.name,bytes:x.bytes||new TextEncoder().encode(x.text)});return makeZip(enc)}
+async function pic(label,h,w=1600,ht=1200){const c=document.createElement("canvas");c.width=w;c.height=ht;const x=c.getContext("2d");const g=x.createLinearGradient(0,0,0,ht);g.addColorStop(0,`hsl(${h},60%,80%)`);g.addColorStop(1,`hsl(${h+30},55%,60%)`);x.fillStyle=g;x.fillRect(0,0,w,ht);x.fillStyle=`hsl(${h+200},45%,45%)`;x.beginPath();x.moveTo(0,ht*.8);x.lineTo(w*.35,ht*.4);x.lineTo(w*.6,ht*.75);x.lineTo(w*.8,ht*.5);x.lineTo(w,ht*.8);x.lineTo(w,ht);x.lineTo(0,ht);x.fill();x.fillStyle="#fff8dc";x.beginPath();x.arc(w*.8,ht*.2,ht*.08,0,7);x.fill();x.font="60px sans-serif";x.fillStyle="#fff";x.fillText(label,60,100);return new Uint8Array(await(await new Promise(r=>c.toBlob(r,"image/jpeg",.85))).arrayBuffer())}
+const A=`05/10/2026, 9:28 am - Messages and calls are end-to-end encrypted. Only people in this chat can read, listen to, or share them. Learn more
+05/10/2026, 9:28 am - Anjali created group "Araku weekend 🏞️"
+05/10/2026, 9:29 am - Anjali added Ravi
+05/10/2026, 9:32 am - Anjali: Good morning! Who is coming on Saturday? 😀🎉
+05/10/2026, 9:33 am - Ravi: నేను వస్తాను. అమ్మ కూడా వస్తుంది, టికెట్లు ₹1,250 అవుతాయి 👍🏽
+05/10/2026, 9:35 am - Meera: मैं भी आऊँगी, स्टेशन पर मिलते हैं। क्या विद्यार्थी टिकट चलेगा?
+05/10/2026, 9:36 am - Meera: IMG-20261005-WA0003.jpg (file attached)
+View from last time ❤️
+05/10/2026, 9:37 am - Ravi: PTT-20261005-WA0004.opus (file attached)
+05/10/2026, 9:38 am - Anjali: Things to bring:
+- water
+- sunscreen
+- a jacket, because it gets cold on the hill after six
+05/10/2026, 9:39 am - Ravi: This message was deleted
+17/10/2026, 7:05 pm - Anjali: IMG-20261017-WA0011.jpg (file attached)
+17/10/2026, 7:06 pm - Anjali: Look at this! శ్రీకాకుళం నుంచి రాష్ట్రం అంతా కనిపిస్తుంది 😍
+17/10/2026, 7:09 pm - Meera: வாழ்த்துக்கள் ಶುಭಾಶಯಗಳು আসছি ਸਤ ਸ੍ਰੀ ਅਕਾਲ شکریہ 👨‍👩‍👧 🇮🇳
+17/10/2026, 7:10 pm - Ravi: broken.jpg (file attached)
+17/10/2026, 7:12 pm - Ravi: See you all next month <This message was edited>
+`;
+const give=(...files)=>{const dt=new W.DataTransfer();for(const x of files)dt.items.add(x);const i=D().getElementById("fileInput");i.files=dt.files;i.dispatchEvent(new W.Event("change"))};
+const seen=id=>{const e=D().getElementById(id);return e&&!e.hidden};
+const status=()=>log(["fileName","chatName","sumMessages","sumPeople","sumPhotos","sumDates","orderQuestion","orderHint","rangeHint","msg","statPages","statMessages","statPhotos","statSize","resultFlag"].map(i=>`${i}=${D().getElementById(i).textContent.trim()}`).join(" | ")+` | order=${seen("orderField")} makeDisabled=${D().getElementById("makeBtn").disabled} result=${seen("result")}`);
+const idle=async()=>{await wait(150);const t=performance.now();let ticks=0,last=t,gap=0;while(!D().getElementById("stopBtn").hidden){await wait(16);const n=performance.now();gap=Math.max(gap,n-last);last=n;ticks++;if(n-t>150000)break}return `${Math.round(performance.now()-t)} ms, longest pause of the page ${Math.round(gap)} ms`};
+let pdf=null;
+async function show(n=1,scale=1.3,ask=[]){const bytes=new Uint8Array(await(await fetch(D().getElementById("downloadBtn").href)).arrayBuffer());pdf??=await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.296/legacy/build/pdf.min.mjs");pdf.GlobalWorkerOptions.workerSrc="https://cdn.jsdelivr.net/npm/pdfjs-dist@5.4.296/legacy/build/pdf.worker.min.mjs";const d=await pdf.getDocument({data:bytes}).promise;const o=document.getElementById("out");o.replaceChildren();for(let i=1;i<=Math.min(n,d.numPages);i++){const p=await d.getPage(i);if(i===1||i===2)log((await p.getTextContent()).items.map(t=>t.str+(t.hasEOL?"\n":"")).join(""));const v=p.getViewport({scale});const c=document.createElement("canvas");c.width=v.width;c.height=v.height;await p.render({canvasContext:c.getContext("2d"),viewport:v}).promise;o.append(c)}}
+const go={
+ async load(){give(new W.File([await deflateZip([{name:"WhatsApp Chat with Araku weekend 🏞️.txt",text:A},{name:"IMG-20261005-WA0003.jpg",bytes:await pic("Araku",200)},{name:"IMG-20261017-WA0011.jpg",bytes:await pic("Sunset",20,900,1200)},{name:"PTT-20261005-WA0004.opus",text:"x"},{name:"broken.jpg",text:"not a picture"}])],"WhatsApp Chat with Araku weekend 🏞️.zip"));await idle();status()},
+ async make(){D().getElementById("makeBtn").click();log("made in "+await idle());status()},
+ async pdf(){await show(3)},
+ async unclear(){const t=`[03/04/26, 9:30:02\u202fPM] Ravi: \u200eMessages and calls are end-to-end encrypted.\n[03/04/26, 9:31:02\u202fPM] Ravi: hello\n[03/05/26, 9:32:02\u202fPM] Asha: \u200eimage omitted\n[03/06/26, 9:33:02\u202fPM] Asha: ok`;give(new W.File([await deflateZip([{name:"_chat.txt",text:t}])],"WhatsApp Chat - Ravi.zip"));await idle();status()},
+ async long(){const C="కఖగఘచజటడణతథదధనపబభమయరలవశషసహళ",V=["","ా","ి","ీ","ు","ూ","ె","ే","ొ","ో","ం"];let s=7;const r=n=>{s=(s*1103515245+12345)&0x7fffffff;return s%n};const w=()=>{let o="";for(let i=0;i<2+r(4);i++){o+=C[r(C.length)];if(!r(5))o+="్"+C[r(C.length)];o+=V[r(V.length)]}return o};const l=[];for(let i=0;i<20000;i++){const d=new Date(Date.UTC(2024,0,1)+i*1800e3).toISOString();const t=[];for(let k=0;k<4+r(12);k++)t.push(w());if(!r(4))t.push("😂");l.push(`${d.slice(8,10)}/${d.slice(5,7)}/${d.slice(0,4)}, ${d.slice(11,16)} - ${["Ravi","Asha"][r(2)]}: ${t.join(" ")}`)}give(new W.File([l.join("\n")],"WhatsApp Chat with Long.txt"));log("read in "+await idle());status()},
+ async stop(){D().getElementById("makeBtn").click();await wait(700);D().getElementById("stopBtn").click();await wait(300);status()},
+ async bad(){for(const [x,n] of [["hello","notes.txt"],["PK\x03\x04junk","a.zip"]]){give(new W.File([x],n));await idle();status()}},
+};
+for(const k in go){const b=document.createElement("button");b.textContent=k;b.onclick=()=>go[k]().catch(e=>log("ERR "+(e.stack||e)));document.getElementById("bar").append(b)}
+for(const k of (Q.get("do")||"").split(",").filter(Boolean)){await go[k]().catch(e=>log("ERR "+(e.stack||e)))}
+log("ready");
+</script>
