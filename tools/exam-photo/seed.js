@@ -59,3 +59,10 @@ $("seedSig").onclick = () => send(paper(2400, 1300, 1), "signature-scan.jpg");
 $("seedTriple").onclick = () => send(paper(2200, 2300, 3), "three-signatures.jpg");
 $("seedTiny").onclick = () => send(photo(120, 160), "tiny.jpg");
 $("outputImg").addEventListener("load", () => ($("seedLog").textContent += `${$("outputImg").naturalWidth}x${$("outputImg").naturalHeight} ${$("checks").textContent} | ${$("resultNote").textContent} ${$("resultFlag").textContent}\n`));
+$("seedHeic").onclick = async () => {
+  const res = await fetch("https://cdn.jsdelivr.net/gh/just-sampath/quick-utility-tools@docs/exam-photo-screenshots/tools/exam-photo/sample.heic");
+  const dt = new DataTransfer();
+  dt.items.add(new File([await res.blob()], "IMG_0001.HEIC", { type: "image/heic" }));
+  $("fileInput").files = dt.files;
+  $("fileInput").dispatchEvent(new Event("change", { bubbles: true }));
+};

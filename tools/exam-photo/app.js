@@ -350,6 +350,7 @@ async function open(files) {
   $("imageName").textContent = `${file.name} · ${img.width} × ${img.height} · ${formatBytes(file.size)}`;
   showRule();
   fill();
+  stage.scrollIntoView({ block: "nearest", behavior: "smooth" });
   if (files.length > 1) showMsg("info", "Only the first picture was opened. This tool makes one file at a time.");
 }
 
