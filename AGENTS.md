@@ -76,6 +76,12 @@ tools/<tool-name>/                  one folder per tool, self-contained:
   - When the MozJPEG download fails, the canvas encoder is used and always writes RGB. `encodeScanJpeg` returns `gray: false` then, and the PDF has to label the image to match.
 - Engines load lazily inside workers, so the home page and an idle tool page download nothing from the CDN. The PDF to Images and Page Organizer pages load pdf.js when they need to draw a chosen PDF.
 - Theme system: `<html data-theme>` attribute set by an inline snippet in each page's `<head>` (prevents flash), toggled via button, persisted in `localStorage.theme`. Auto dark/light respects `prefers-color-scheme` when no stored preference exists.
+- `whatsapp-chat-pdf` keeps all its logic in its own folder. `chat-parser.js`, `zip-reader.js`, `glyphs.js` and `chat-pdf.js` have no page code and are tested in Node, `chat-worker.js` joins them, and `app.js` is the page.
+  - Text outside Windows-1252 becomes Type 3 fonts. `clusters` cuts text into pieces that shape on their own (an Indic syllable with its joins, a whole Arabic word, a whole emoji), the browser draws each piece once at 128 px, `trace` turns the drawing into an outline, and ToUnicode maps it back to the text. Never cut inside a cluster, or the letters come out unjoined. Emoji are 72 px pictures inside the same kind of font.
+  - Right-to-left words go into ToUnicode with their letters reversed, because PDF apps expect them in the order they appear on the page and turn them round again.
+  - `dateOrder` returns `order: null` when both readings fit, and the page asks. Don't add a default there.
+  - The PDF writer moves finished parts into Blobs every 8 MB, and photos are opened one at a time, so a long chat doesn't fill memory. `images-to-pdf/pdf-writer.js` keeps everything in memory, so only its `flate` is used here.
+  - `zip-reader.js` checks every size against a limit before it allocates, and stops unpacking when an entry gives more than it declared.
 - Each page's `<head>` has a `<link rel="modulepreload">` for every module its entry script imports statically (not dynamic imports or workers), so the browser fetches the whole import tree at once instead of one level at a time. `tests/check.mjs` fails when the list and the imports differ.
 - The home page groups tools by task (Compress, Convert, Edit, Passwords and privacy) in `.tool-group` sheets. Each `.tool-link` carries `data-category="pdf|image"`, which sets its accent color and drives the PDF/Images filter. A new tool goes in the group that matches what it does.
 

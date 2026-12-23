@@ -124,6 +124,17 @@ Combines images into one PDF, one image per page. No PDF library is loaded: the 
 - Baseline and progressive RGB or grayscale JPGs are embedded byte for byte, so their quality doesn't change. Other images, including JPGs that need rotating from their EXIF orientation, are drawn on a canvas and stored losslessly (Flate, with a soft mask for transparency). The PDF can then be larger than the originals, and the result says so.
 - Images larger than about 16.7 megapixels are scaled down and flagged.
 
+### WhatsApp Chat to PDF
+
+Turns a chat exported from WhatsApp into a dated PDF with names, times, messages and photos in order. This is an independent tool. It isn't made by or linked to WhatsApp.
+
+- Opens the ZIP or TXT that **Export chat** makes on Android, iPhone, Mac and the web. Nothing is stored or sent. The ZIP is read in the browser, and a damaged, locked or oversized one is refused.
+- Reads both line styles, `23/12/26, 9:41 pm - Name:` (Android) and `[23/12/26, 9:41:05 PM] Name:` (iPhone), with 12 and 24 hour times, `/`, `.` or `-` dates, year-first dates, digits and AM/PM words in other languages, messages over several lines, group notices, edited and deleted messages, and media left out of the export.
+- **Day or month first** is worked out from the whole chat: a day over 12, the dates in photo file names, or the reading that keeps messages in order. When nothing settles it, the page asks before it makes the PDF.
+- A **date range** keeps only part of the chat. Photos and stickers are included at up to 1000 or 2000 pixels on the longest side, or left out. Voice messages, videos and documents are listed by file name.
+- Telugu, Hindi, other scripts and emoji are drawn once each with the fonts on the device. Letters are saved as vector shapes and used like a font, so they stay sharp, can be searched and copied, and add little to the file: a made-up chat of 20,000 Telugu messages came to 885 pages and 2.5 MB. English text uses the PDF's built-in Helvetica.
+- In Arabic, Urdu and Hebrew, whole words can be searched, but copying a line can change the word order in some PDF apps. The wording for "file attached", "deleted" and similar is recognised in English and from the shape of the line. In other languages, a deleted message shows as the text WhatsApp wrote.
+
 ## Image tools
 
 ### Image Size Reducer
@@ -291,6 +302,7 @@ tools/pdf-sign/                tool page, UI script, signing worker, and ink, pa
 tools/pdf-metadata-editor/     tool page, UI script and metadata worker
 tools/pdf-safety-check/        tool page, UI script and safety check worker
 tools/images-to-pdf/           tool page, UI script, convert worker and small PDF writer
+tools/whatsapp-chat-pdf/       tool page, UI script, chat worker, export parser, ZIP reader, text shapes and PDF layout
 tools/image-size-reducer/      tool page, UI script and compress worker
 tools/image-target-size/       tool page, UI script and target size worker
 tools/image-converter/         tool page, UI script and convert worker
