@@ -82,6 +82,19 @@ Reorders, rotates and deletes the pages of a PDF. Pages are copied as they are, 
 - A PDF that needs a password to open asks for it first.
 - Uses the same qpdf engine as the other PDF tools (`--pages` and `--rotate`).
 
+### Sign PDF
+
+Puts a picture of your signature on the pages of a PDF. It isn't a certificate-based digital signature, so PDF apps won't show the file as certified or verified.
+
+- Draw with a mouse, finger or pen in black or blue, or upload a picture. For a photo of a signature on paper, the paper is removed and only the ink is kept, with a slider for ruled lines and faint strokes. PNGs that are already transparent stay as they are.
+- Place it on a preview of the real page, then drag it, resize it from its corner, or use the arrow keys, plus, minus and Delete. **Put it on more pages** copies it to a page range or to every page.
+- You can make more than one signature, for example initials or a second person's.
+- The rest of the PDF stays as it was: text is still selectable and images aren't recompressed. A drawn signature is saved as lines, so it stays sharp at any zoom.
+- If the PDF already has a certificate signature, the page says so first, because any change makes that one show as invalid.
+- A PDF that needs a password to open asks for it first, and the signed copy keeps the same password.
+- Signatures stay in the tab until you close or reload it. They are never saved or sent.
+- A filled-in form box or a comment always sits above the page itself, so it can cover a signature placed under it. The page tells you when that may have happened.
+
 ### PDF Metadata Editor
 
 Shows and edits the title, author, subject, keywords, creator, producer and created/modified dates of a PDF, or strips all metadata.
@@ -274,6 +287,7 @@ tools/pdf-to-images/           tool page and UI script (pdf.js on the page, no w
 tools/pdf-image-extractor/     tool page, UI script and image extract worker
 tools/pdf-merge-split/         tool page, UI script and merge/split worker
 tools/pdf-page-organizer/      tool page, UI script and organize worker
+tools/pdf-sign/                tool page, UI script, signing worker, and ink, paper removal and placement helpers
 tools/pdf-metadata-editor/     tool page, UI script and metadata worker
 tools/pdf-safety-check/        tool page, UI script and safety check worker
 tools/images-to-pdf/           tool page, UI script, convert worker and small PDF writer

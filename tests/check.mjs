@@ -792,6 +792,8 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   const adder = loadWorker("tools/pdf-password-adder/encrypt-worker.js", engine);
   const mergeSplit = loadWorker("tools/pdf-merge-split/merge-split-worker.js", engine);
   const organizer = loadWorker("tools/pdf-page-organizer/organize-worker.js", engine);
+  const signer = loadWorker("tools/pdf-sign/sign-worker.js", engine);
+  Object.assign(signer.ctx, { atob, btoa });
   const metadata = loadWorker("tools/pdf-metadata-editor/metadata-worker.js", engine);
   const safety = loadWorker("tools/pdf-safety-check/safety-worker.js", engine);
   const reducer = loadWorker("tools/pdf-size-reducer/compress-worker.js", engine);
@@ -857,6 +859,90 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   const organized = r.ok ? inspectPdf(q, new Uint8Array(r.bytes), password) : null;
   check("organizer reorders, rotates and deletes", organized?.pages.length === 2 && organized.pages[0]["/Rotate"] === 90 && !organized.pages[1]["/Rotate"]);
   check("organizer keeps the password", organized?.encrypted === true);
+
+  const { stampMatrix } = await importModule("tools/pdf-sign/placement.js");
+  const signPdf = await (async () => {
+    const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+    const pdf = createPdf();
+    const [cat, tree, info, font, field, look, link, seal, sealField] = Array.from({ length: 9 }, () => pdf.reserve());
+    const kids = [];
+    const page = (attrs, streams) => {
+      const contents = streams.map((text) => {
+        const id = pdf.reserve();
+        pdf.object(id, "", new TextEncoder().encode(text));
+        return id;
+      });
+      const id = pdf.reserve();
+      pdf.object(id, `<< /Type /Page /Parent ${tree} 0 R ${attrs} /Contents [${contents.map((c) => c + " 0 R").join(" ")}] >>`);
+      kids.push(id);
+    };
+    pdf.object(font, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+    pdf.object(look, "/Type /XObject /Subtype /Form /BBox [0 0 200 60]", new TextEncoder().encode("1 1 0 rg 0 0 200 60 re f"));
+    pdf.object(field, `<< /Type /Annot /Subtype /Widget /FT /Tx /T (a) /Rect [100 100 300 160] /MK << /BG [1 1 0] >> /AP << /N ${look} 0 R >> >>`);
+    pdf.object(link, "<< /Type /Annot /Subtype /Link /Rect [0 0 500 700] /A << /S /URI /URI (https://example.com) >> >>");
+    page("/MediaBox [0 0 600 800] /CropBox [100 30 580 780] /Rotate 90", ["BT /F1 20 Tf 200 300 Td (kept) Tj ET"]);
+    page("/MediaBox [0 0 500 700]", ["q q 2 0 0 2 0 0 cm (Q \\) Q) pop % Q Q", "0 0 1 rg"]);
+    page("/MediaBox [0 0 500 700]", ["Q Q 0.5 0 0 0.5 0 0 cm BT /F1 9 Tf (open) Tj"]);
+    page("/MediaBox [0 0 500 700]", ["q BI /W 1 /H 3 /CS /G /BPC 8 ID Q Q EI Q"]);
+    page(`/MediaBox [0 0 500 700] /Annots [${link} 0 R ${field} 0 R]`, []);
+    const sealed = `/AcroForm << /SigFlags 3 /Fields [${sealField} 0 R] >>`;
+    pdf.object(seal, "<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 1 2 3] /Contents <0011> >>");
+    pdf.object(sealField, `<< /FT /Sig /T (s) /V ${seal} 0 R >>`);
+    pdf.object(tree, `<< /Type /Pages /Count ${kids.length} /Kids [${kids.map((k) => k + " 0 R").join(" ")}] /Resources << /Font << /F1 ${font} 0 R >> >> >>`);
+    pdf.object(info, "<< >>");
+    pdf.object(cat, `<< /Type /Catalog /Pages ${tree} 0 R ${sealed} >>`);
+    return new Uint8Array(await pdf.finish(cat, info).arrayBuffer());
+  })();
+  r = await signer.run({ op: "inspect", bytes: buf(plain), password: "" });
+  check("sign counts pages and finds no certificate signature in a plain PDF", r.ok && r.pages === 3 && r.certified === false, JSON.stringify(r));
+  r = await signer.run({ op: "inspect", bytes: buf(signPdf), password: "" });
+  check("sign finds a certificate signature", r.ok && r.certified === true, JSON.stringify(r));
+  r = await signer.run({ op: "inspect", bytes: buf(user), password: "" });
+  check("sign asks for a password", r.needsPassword === true);
+  r = await signer.run({ op: "inspect", bytes: buf(user), password: "wrong" });
+  check("sign reports a wrong password", r.wrongPassword === true);
+  r = await signer.run({ op: "inspect", bytes: buf(damaged), password: "" });
+  check("sign treats a damaged file as damaged", !r.ok && !r.needsPassword && !r.wrongPassword && !r.fatal, JSON.stringify(r));
+  const inkSignature = { kind: "ink", width: 100, height: 50, ops: "0 0 0 RG\n1 J 1 j\n4 w 10 10 m 20 20 30 30 90 40 c S\n" };
+  const pictureSignature = { kind: "image", width: 2, height: 1, rgb: Uint8Array.from([1, 2, 3, 4, 5, 6]), alpha: Uint8Array.from([0, 255]) };
+  const upright = (h) => [1, 0, 0, -1, 0, h];
+  const mark = { x: 100, y: 200, w: 200, h: 100 };
+  const turned = stampMatrix([0, 1, 1, 0, -30, -100], mark);
+  r = await signer.run({
+    op: "sign",
+    bytes: buf(signPdf),
+    password: "",
+    signatures: [inkSignature, pictureSignature],
+    stamps: [
+      { page: 1, sig: 0, matrix: turned },
+      ...[2, 3, 4].map((page) => ({ page, sig: 1, matrix: stampMatrix(upright(700), mark) })),
+      { page: 5, sig: 0, matrix: stampMatrix(upright(700), { x: 120, y: 550, w: 100, h: 50 }) },
+      { page: 5, sig: 1, matrix: stampMatrix(upright(700), { x: 10, y: 10, w: 50, h: 25 }) },
+    ],
+  });
+  check("sign adds signatures to every page asked for", r.ok, JSON.stringify({ ok: r.ok, fatal: r.fatal }));
+  if (r.ok) {
+    const signed = new Uint8Array(r.bytes);
+    q.FS.writeFile("/check.pdf", signed);
+    check("signed PDF passes qpdf --check", q.callMain(["--check", "/check.pdf"]) === 0);
+    check("sign names only the page where a filled form field may cover the signature", r.covered.join() === "5", r.covered.join());
+    const d = dumpPdf(q, signed);
+    const parts = d.json.pages.map((p) => p.contents.map((ref) => d.data(ref)));
+    const pageAt = (i) => d.obj(d.json.pages[i].object);
+    check("sign keeps the page's boxes, turn and own contents", JSON.stringify([pageAt(0)["/MediaBox"], pageAt(0)["/CropBox"], pageAt(0)["/Rotate"]]) === "[[0,0,600,800],[100,30,580,780],90]" && parts[0][1] === "BT /F1 20 Tf 200 300 Td (kept) Tj ET");
+    check("sign places by crop box and turn", turned.join() === "0,200,-100,0,400,130" && parts[0][2].includes("q 0 2 -2 0 400 130 cm /Signature1 Do Q"), `${turned.join()} ${parts[0][2]}`);
+    const wrap = (i) => [parts[i][0].match(/q/g).length, (/^\s*(ET\n)?((?:Q\n)*)q /.exec(parts[i].at(-1)) || []).slice(1).map((s) => (s || "").replace(/\s/g, "")).join("|")].join(" ");
+    check("sign closes what a page leaves open, and only that", [1, 2, 3].map(wrap).join(", ") === "1 |QQQ, 3 ET|Q, 1 |Q", [1, 2, 3].map(wrap).join(", "));
+    const xobjects = (i) => pageAt(i)["/Resources"]["/XObject"];
+    check("sign stores each signature once and keeps inherited fonts", xobjects(1)["/Signature1"] === xobjects(3)["/Signature1"] && xobjects(0)["/Signature1"] === xobjects(4)["/Signature1"] && xobjects(4)["/Signature2"] === xobjects(1)["/Signature1"] && Boolean(pageAt(0)["/Resources"]["/Font"]));
+    const pictured = d.obj(xobjects(1)["/Signature1"]);
+    check("sign keeps a picture's clear pixels", pictured["/Subtype"] === "/Image" && d.data(pictured["/SMask"]) === "\0\xff" && d.data(xobjects(1)["/Signature1"]) === "\x01\x02\x03\x04\x05\x06");
+    const again = await signer.run({ op: "sign", bytes: r.bytes, password: "", signatures: [inkSignature], stamps: [{ page: 1, sig: 0, matrix: turned }] });
+    const second = again.ok ? inspectPdf(q, new Uint8Array(again.bytes)).pages[0]["/Resources"]["/XObject"] : {};
+    check("signing twice keeps the first signature", Object.keys(second).sort().join() === "/Signature1,/Signature2", Object.keys(second).join());
+  }
+  r = await signer.run({ op: "sign", bytes: buf(user), password, signatures: [inkSignature], stamps: [{ page: 2, sig: 0, matrix: stampMatrix(upright(792), mark) }] });
+  check("signed copy keeps the password", r.ok && inspectPdf(q, new Uint8Array(r.bytes)) === null && inspectPdf(q, new Uint8Array(r.bytes), password)?.encrypted === true);
 
   r = await metadata.run({ op: "read", bytes: buf(plain), password: "" });
   check("metadata reads the Info dictionary", r.ok && r.fields["/Title"] === "Sample" && r.fields["/Author"] === "Tester" && !r.hasXmp);
@@ -1524,6 +1610,76 @@ await section("Extract Text", async () => {
   }
   const broken = await overlay.run({ original: buf(new TextEncoder().encode("%PDF-1.4\nnot really a pdf")), layers: [{ page: 1, ops, width: 10, height: 10, matrix: [1, 0, 0, 1, 0, 0] }], font });
   check("a damaged PDF gives a clear answer instead of a broken file", broken.ok === false && broken.error === "damaged", JSON.stringify(broken));
+});
+
+await section("Sign PDF", async () => {
+  const { stampMatrix, keepOnPage, resizeMark, firstMark, repeatMark, parsePages } = await importModule("tools/pdf-sign/placement.js");
+  const page = { width: 600, height: 800 };
+  const near = (a, b) => Math.abs(a - b) < 1e-6;
+  const inside = (m, p) => m.x >= -1e-6 && m.y >= -1e-6 && m.x + m.w <= p.width + 1e-6 && m.y + m.h <= p.height + 1e-6;
+  check("a signature maps to page coordinates from the bottom left", stampMatrix([1, 0, 0, -1, 0, 800], { x: 100, y: 200, w: 200, h: 100 }).join() === "200,0,0,100,100,500");
+  check("a page twice the unit size halves the coordinates", stampMatrix([2, 0, 0, -2, 0, 800], { x: 100, y: 200, w: 200, h: 100 }).join() === "100,0,0,50,50,250");
+  const far = keepOnPage({ x: 590, y: -40, w: 200, h: 50 }, page);
+  check("a dragged signature stays on the page", inside(far, page) && far.x === 400 && far.y === 0 && far.w === 200);
+  const big = resizeMark({ x: 500, y: 700, w: 50, h: 20 }, page, 900);
+  check("resizing keeps the shape and stops at the page edge", inside(big, page) && near(big.h / big.w, 0.4) && near(big.w, 100));
+  check("a signature can't be shrunk away", resizeMark({ x: 0, y: 0, w: 50, h: 20 }, page, -30).w === 12);
+  check("a tall signature starts small enough for the page", inside(firstMark(6, page, { x: 590, y: 790 }), page));
+  const copy = repeatMark({ x: 400, y: 750, w: 200, h: 50 }, page, { width: 842, height: 595 });
+  check("a copy on another page size keeps its size and corner", copy.w === 200 && near(copy.x + copy.w, 842) && near(copy.y + copy.h, 595));
+  check("a copy is shrunk to fit a tiny page", inside(repeatMark({ x: 10, y: 10, w: 300, h: 200 }, page, { width: 100, height: 100 }), { width: 100, height: 100 }));
+  check("page lists accept ranges, spaces and repeats", parsePages("3 - 5, 1 4;5-4", 6)?.join() === "1,3,4,5");
+  check("page lists refuse pages that don't exist and other text", ["0", "2-9", "a", "", "1-", "-2"].every((text) => parsePages(text, 6) === null));
+
+  const { strokePieces, inkBox, inkOps } = await importModule("tools/pdf-sign/ink.js");
+  const points = Array.from({ length: 30 }, (_, i) => ({ x: 100 + i * 20, y: 200 + 60 * Math.sin(i / 3), t: i * 12, pressure: 0 }));
+  const pieces = strokePieces(points, 8);
+  check("a drawn line runs from its first point to its last without gaps", pieces[0].x0 === 100 && near(pieces.at(-1).x3, points.at(-1).x) && near(pieces.at(-1).y3, points.at(-1).y) && pieces.every((p, i) => !i || (near(p.x0, pieces[i - 1].x3) && near(p.y0, pieces[i - 1].y3))));
+  check("line width changes smoothly", pieces.every((p, i) => p.width > 3 && p.width < 11 && (!i || Math.abs(p.width - pieces[i - 1].width) < 1.3)));
+  const firm = strokePieces(points.map((p) => ({ ...p, pressure: 0.9 })), 8);
+  const light = strokePieces(points.map((p) => ({ ...p, pressure: 0.2 })), 8);
+  check("pen pressure changes the line width", firm[5].width > light[5].width * 2);
+  check("a single tap leaves a dot", strokePieces([points[0]], 8).length === 1);
+  const box = inkBox(pieces);
+  const ops = inkOps(pieces, [22, 53, 158], box);
+  const numbers = [...ops.matchAll(/^([\d.]+) w ([\d.-]+) ([\d.-]+) m/gm)].map((m) => m.slice(1).map(Number));
+  check("PDF lines stay inside the signature's box, right way up", numbers.length === pieces.length && numbers.every(([w, x, y]) => x >= w / 2 && x <= box.width - w / 2 && y >= w / 2 && y <= box.height - w / 2) && Math.abs(numbers[0][2] - (box.height - (200 - box.y))) < 0.01 && !/NaN|e-/.test(ops));
+
+  const { liftInk, keepPicture, hasClearPixels } = await importModule("tools/pdf-sign/paper.js");
+  const [w, h] = [400, 160];
+  const photo = (ink, paper) => {
+    const px = new Uint8ClampedArray(w * h * 4);
+    let seed = 7;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const on = ink && x > 80 && x < 320 && Math.abs(y - 80 - 30 * Math.sin(x / 18)) < 3;
+        const light = 1 - 0.45 * (x / w);
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        const noise = (seed >> 16) % 7 - 3;
+        for (let c = 0; c < 3; c++) px[(y * w + x) * 4 + c] = (on ? ink[c] : paper[c]) * light + noise;
+        px[(y * w + x) * 4 + 3] = 255;
+      }
+    }
+    return px;
+  };
+  const lifted = liftInk(photo([20, 40, 150], [225, 218, 205]), w, h);
+  check("paper removal trims to the signature", lifted && Math.abs(lifted.width - 243) < 10 && Math.abs(lifted.height - 69) < 10, JSON.stringify(lifted && [lifted.width, lifted.height]));
+  const clear = lifted ? lifted.alpha.filter((a) => a === 0).length / lifted.alpha.length : 0;
+  const solid = lifted ? lifted.alpha.findIndex((a) => a > 250) : -1;
+  check("paper removal clears shaded paper and keeps blue ink blue", clear > 0.7 && clear < 0.95 && solid >= 0 && lifted.rgb[solid * 3 + 2] > lifted.rgb[solid * 3] + 60, `${clear}`);
+  check("paper removal finds nothing on an empty sheet", liftInk(photo(null, [225, 218, 205]), w, h) === null);
+  const plainPicture = keepPicture(photo([0, 0, 0], [255, 255, 255]), w, h);
+  check("a picture kept as it is stays whole", plainPicture.alpha === null && plainPicture.width === w);
+  const cut = new Uint8ClampedArray(w * h * 4);
+  for (let y = 60; y < 90; y++) for (let x = 100; x < 200; x++) cut[(y * w + x) * 4 + 3] = 255;
+  check("a transparent picture is recognized and trimmed", hasClearPixels(cut) && !hasClearPixels(photo(null, [255, 255, 255])) && keepPicture(cut, w, h).width === 104);
+  check("an empty transparent picture gives nothing", keepPicture(new Uint8ClampedArray(w * h * 4), w, h) === null);
+
+  const html = read("tools/pdf-sign/index.html");
+  const app = read("tools/pdf-sign/app.js");
+  check("the sign page says it isn't a certificate signature", /not a certificate-based digital signature/.test(html));
+  check("signatures are never stored", !/localStorage|sessionStorage|indexedDB|caches\.|document\.cookie/.test(app));
+  check("sign locks its page and settings while it saves", app.includes("stage.inert = on;") && app.includes("options.inert = on;"));
 });
 
 await section("ZIP from files on disk", async () => {
