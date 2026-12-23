@@ -15,18 +15,22 @@ export function initTheme(button) {
   button.addEventListener("click", () => {
     const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
-    localStorage.setItem("theme", next);
     syncThemeColor();
     syncThemeButton(button);
+    try {
+      localStorage.setItem("theme", next);
+    } catch {}
   });
 }
 
-export function formatBytes(n) {
-  if (n < 1024) return n + " B";
-  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
-  if (n < 1073741824) return (n / 1048576).toFixed(1) + " MB";
-  return (n / 1073741824).toFixed(2) + " GB";
+export function formatBytes(n, kilo = 1024) {
+  if (n < kilo) return n + " B";
+  if (n < kilo ** 2) return (n / kilo).toFixed(1) + " KB";
+  if (n < kilo ** 3) return (n / kilo ** 2).toFixed(1) + " MB";
+  return (n / kilo ** 3).toFixed(2) + " GB";
 }
+
+export const formatDecimalBytes = (n) => formatBytes(n, 1000);
 
 const ICONS = {
   spinner: '<span class="spinner" aria-hidden="true"></span>',

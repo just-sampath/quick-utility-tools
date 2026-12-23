@@ -2,7 +2,7 @@ import { formatBytes, createJobRunner, createStatus, downloadName, bindDropzone,
 import { isPdfFile, looksLikePdf } from "./files.js";
 import { NOT_PDF, BAD_PDF, ENGINE_CRASHED, ENGINE_FAILED, WRONG_PASSWORD, damaged } from "./messages.js";
 
-export function createPdfFileTool({ worker, password = null, onFile, onUnlock = onFile, onReset = () => {}, onBusy = () => {} }) {
+export function createPdfFileTool({ worker, password = null, onFile, onUnlock = onFile, onReset = () => {}, onBusy = () => {}, formatSize = formatBytes }) {
   const dz = document.getElementById("dropzone");
   const fileInput = document.getElementById("fileInput");
   const fileRow = document.getElementById("fileRow");
@@ -72,7 +72,7 @@ export function createPdfFileTool({ worker, password = null, onFile, onUnlock = 
       state.file = file;
       state.name = file.name;
       fileName.textContent = file.name;
-      fileSize.textContent = formatBytes(file.size);
+      fileSize.textContent = formatSize(file.size);
       dz.hidden = true;
       fileRow.hidden = false;
       onFile();
@@ -121,8 +121,8 @@ export function createPdfFileTool({ worker, password = null, onFile, onUnlock = 
     url = URL.createObjectURL(new Blob([outBytes], { type: "application/pdf" }));
     downloadBtn.href = url;
     downloadBtn.download = downloadName(state.name, suffix, "pdf");
-    statBefore.textContent = formatBytes(state.file.size);
-    statAfter.textContent = formatBytes(outBytes.byteLength);
+    statBefore.textContent = formatSize(state.file.size);
+    statAfter.textContent = formatSize(outBytes.byteLength);
     hideMsg();
     result.hidden = false;
     result.scrollIntoView({ behavior: "smooth", block: "nearest" });

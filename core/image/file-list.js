@@ -17,6 +17,7 @@ export function createFileList({
   onChange = () => {},
   onClear = () => {},
   onDiscardOutput = () => {},
+  formatSize = formatBytes,
 }) {
   const dz = document.getElementById("dropzone");
   const fileInput = document.getElementById("fileInput");
@@ -195,8 +196,8 @@ export function createFileList({
     }
     const before = done.reduce((n, i) => n + i.file.size, 0);
     const after = done.reduce((n, i) => n + i.output.blob.size, 0);
-    statBefore.textContent = formatBytes(before);
-    statAfter.textContent = formatBytes(after);
+    statBefore.textContent = formatSize(before);
+    statAfter.textContent = formatSize(after);
     summarize(done, before, after);
     zip.reset();
     if (done.length === 1) {

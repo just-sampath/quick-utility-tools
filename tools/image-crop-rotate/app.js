@@ -81,8 +81,9 @@ function paint(g, k, ox, oy, tx = 0, ty = 0, source = img) {
   const { W, H } = dims();
   g.setTransform(k, 0, 0, k, tx - ox * k, ty - oy * k);
   g.translate(W / 2, H / 2);
+  g.rotate((fine * Math.PI) / 180);
   g.scale(flipH ? -1 : 1, flipV ? -1 : 1);
-  g.rotate(((quarter * 90 + fine) * Math.PI) / 180);
+  g.rotate((quarter * Math.PI) / 2);
   g.drawImage(source, -img.width / 2, -img.height / 2, img.width, img.height);
 }
 
@@ -420,7 +421,7 @@ canvas.addEventListener("pointerup", endDrag);
 canvas.addEventListener("pointercancel", endDrag);
 
 function readCropInput(key) {
-  const v = Number(cropInputs[key].value);
+  const v = cropInputs[key].valueAsNumber;
   return Number.isFinite(v) ? Math.round(v) : crop[key];
 }
 
@@ -486,26 +487,25 @@ function transformChanged() {
   layout();
 }
 
-$("rotateLeftBtn").addEventListener("click", () => {
-  quarter = (quarter + 3) % 4;
+function turn(steps) {
+  quarter = (quarter + (flipH === flipV ? steps : 4 - steps)) % 4;
   transformChanged();
-});
-$("rotateRightBtn").addEventListener("click", () => {
-  quarter = (quarter + 1) % 4;
-  transformChanged();
-});
-flipHBtn.addEventListener("click", () => {
-  flipH = !flipH;
+}
+
+function flip(horizontal) {
+  if (horizontal) flipH = !flipH;
+  else flipV = !flipV;
+  if (fine) fine = -fine;
+  angleInput.value = String(fine);
   clearResult();
   syncInputs();
   draw();
-});
-flipVBtn.addEventListener("click", () => {
-  flipV = !flipV;
-  clearResult();
-  syncInputs();
-  draw();
-});
+}
+
+$("rotateLeftBtn").addEventListener("click", () => turn(3));
+$("rotateRightBtn").addEventListener("click", () => turn(1));
+flipHBtn.addEventListener("click", () => flip(true));
+flipVBtn.addEventListener("click", () => flip(false));
 
 angleInput.addEventListener("input", () => {
   fine = Number(angleInput.value);

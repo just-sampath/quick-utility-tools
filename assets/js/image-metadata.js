@@ -4,6 +4,7 @@ const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const LATIN1 = new TextDecoder("latin1");
 const UTF8 = new TextDecoder("utf-8");
 const MAX_TEXT = 400;
+const JFIF_SIZE = 14;
 
 function ascii(b, from, to) {
   let s = "";
@@ -68,7 +69,8 @@ function scanJpeg(b) {
     if (marker === 0xfe) part.kind = "comment";
     else if (marker >= 0xe0 && marker <= 0xef) {
       const d = hdr + 2;
-      if (marker === 0xe0 && startsWith(b, d, "JFIF\0")) part.kind = "keep";
+      if (marker === 0xe0 && startsWith(b, d, "JFIF\0")) part.kind = end - d > JFIF_SIZE ? "thumbnail" : "keep";
+      else if (marker === 0xe0 && startsWith(b, d, "JFXX\0")) part.kind = "thumbnail";
       else if (marker === 0xee && startsWith(b, d, "Adobe")) part.kind = "keep";
       else if (marker === 0xe1 && startsWith(b, d, "Exif\0\0")) {
         part.kind = "exif";
@@ -396,6 +398,7 @@ export function readMetadata(bytes) {
     let iccSize = 0;
     let otherCount = 0;
     let trailingSize = 0;
+    let thumbnailSize = 0;
     const comments = [];
     const texts = [];
     let times = null;
@@ -427,6 +430,8 @@ export function readMetadata(bytes) {
         }
       } else if (part.kind === "other") {
         otherCount++;
+      } else if (part.kind === "thumbnail") {
+        thumbnailSize += part.end - part.start;
       } else if (part.kind === "trailing") {
         trailingSize += part.end - part.start;
       }
@@ -435,6 +440,7 @@ export function readMetadata(bytes) {
     if (texts.length) add("text", "Text chunks", texts);
     if (times) add("time", "Timestamp", times);
     if (otherCount) add("other", "Other application data", [{ label: "Segments", value: String(otherCount) }]);
+    if (thumbnailSize) add("thumbnail", "Thumbnail", [{ label: "Size", value: formatSize(thumbnailSize) }]);
     if (trailingSize) add("trailing", "Trailing data", [{ label: "Size", value: formatSize(trailingSize) }]);
     if (iccSize) add("icc", "Color profile", [{ label: "Size", value: formatSize(iccSize) }]);
     return { ok: true, format, groups, orientation, hasIcc: iccSize > 0 };
@@ -477,6 +483,11 @@ export function stripMetadata(bytes, options = {}) {
           piece = null;
           removed.add("icc");
         }
+      } else if (part.kind === "thumbnail" && startsWith(bytes, part.data, "JFIF\0")) {
+        piece = bytes.slice(part.start, part.data + JFIF_SIZE);
+        piece.set([0, JFIF_SIZE + 2], piece.length - JFIF_SIZE - 2);
+        piece.set([0, 0], piece.length - 2);
+        removed.add("thumbnail");
       } else if (part.kind !== "keep") {
         piece = null;
         removed.add(part.kind);

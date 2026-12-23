@@ -20,6 +20,7 @@ const REMOVED_NAMES = {
   text: "text chunks",
   time: "timestamp",
   other: "other data",
+  thumbnail: "thumbnail",
   trailing: "trailing data",
   icc: "color profile",
 };

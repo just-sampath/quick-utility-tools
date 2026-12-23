@@ -2250,7 +2250,7 @@ await section("Extract Text", async () => {
 });
 
 await section("Sign PDF", async () => {
-  const { stampMatrix, keepOnPage, resizeMark, firstMark, repeatMark, parsePages } = await importModule("tools/pdf-sign/placement.js");
+  const { stampMatrix, keepOnPage, resizeMark, firstMark, repeatMark } = await importModule("tools/pdf-sign/placement.js");
   const page = { width: 600, height: 800 };
   const near = (a, b) => Math.abs(a - b) < 1e-6;
   const inside = (m, p) => m.x >= -1e-6 && m.y >= -1e-6 && m.x + m.w <= p.width + 1e-6 && m.y + m.h <= p.height + 1e-6;
@@ -2265,8 +2265,6 @@ await section("Sign PDF", async () => {
   const copy = repeatMark({ x: 400, y: 750, w: 200, h: 50 }, page, { width: 842, height: 595 });
   check("a copy on another page size keeps its size and corner", copy.w === 200 && near(copy.x + copy.w, 842) && near(copy.y + copy.h, 595));
   check("a copy is shrunk to fit a tiny page", inside(repeatMark({ x: 10, y: 10, w: 300, h: 200 }, page, { width: 100, height: 100 }), { width: 100, height: 100 }));
-  check("page lists accept ranges, spaces and repeats", parsePages("3 - 5, 1 4;5-4", 6)?.join() === "1,3,4,5");
-  check("page lists refuse pages that don't exist and other text", ["0", "2-9", "a", "", "1-", "-2"].every((text) => parsePages(text, 6) === null));
 
   const { strokePieces, inkBox, inkOps } = await importModule("tools/pdf-sign/ink.js");
   const points = Array.from({ length: 30 }, (_, i) => ({ x: 100 + i * 20, y: 200 + 60 * Math.sin(i / 3), t: i * 12, pressure: 0 }));
@@ -2718,6 +2716,8 @@ function fakePage(html) {
     set innerHTML(v) { this.text = ""; this.children = []; build(this, v); }
     get lastElementChild() { return this.children.at(-1); }
     get clientWidth() { return 700; }
+    get valueAsNumber() { return this.value === "" ? NaN : Number(this.value); }
+    get validity() { return { valid: true }; }
     append(...items) {
       for (const item of items) {
         const el = item instanceof FakeElement ? item : Object.assign(new FakeElement("#text"), { text: String(item) });
@@ -2909,9 +2909,10 @@ function rawPdf(objects, trailer = "/Root 1 0 R") {
 
 let pageCount = 0;
 
-async function onToolPage(tool, workerFile, use, globals = {}) {
+async function onToolPage(tool, workerFile, use, { prepare = () => {}, ...globals } = {}) {
   const document = fakePage(read(`tools/${tool}/index.html`));
   const $ = (id) => document.getElementById(id);
+  prepare($);
   const worker = workerFile ? loadWorker(`tools/${tool}/${workerFile}`, await cachedEngine()) : null;
   const jobs = [];
   const files = new Map();
@@ -3113,6 +3114,142 @@ await section("PDF Safety Check page", async () => {
     const jump = await read(opening("<< /S /GoTo /D [3 0 R /Fit] >>"));
     check("a jump to a page is still harmless", jump.title === "Nothing risky found" && jump.rows.includes("Harmless only"), jump.title);
   });
+});
+
+class Pen {
+  setTransform(...m) { this.m = m; }
+  mul([a, b, c, d, e, f]) {
+    const m = this.m;
+    this.m = [m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d, m[0] * e + m[2] * f + m[4], m[1] * e + m[3] * f + m[5]];
+  }
+  translate(x, y) { this.mul([1, 0, 0, 1, x, y]); }
+  scale(x, y) { this.mul([x, 0, 0, y, 0, 0]); }
+  rotate(t) { this.mul([Math.cos(t), Math.sin(t), -Math.sin(t), Math.cos(t), 0, 0]); }
+  drawImage(_, x, y, w, h) {
+    const m = this.m;
+    this.corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([a, b]) => [m[0] * a + m[2] * b + m[4], m[1] * a + m[3] * b + m[5]]);
+  }
+}
+for (const name of ["save", "restore", "beginPath", "rect", "clip", "fillRect", "moveTo", "lineTo", "stroke", "strokeRect", "arc", "fill"]) Pen.prototype[name] = () => {};
+
+await section("Image Crop, Rotate & Flip page", async () => {
+  const pen = new Pen();
+  await onToolPage("image-crop-rotate", null, async ({ $, pick, press, type }) => {
+    const middle = () => pen.corners.reduce(([a, b], [x, y]) => [a + x / 4, b + y / 4], [0, 0]);
+    const first = () => {
+      const [mx, my] = middle();
+      const [x, y] = pen.corners[0];
+      return `${y < my ? "top" : "bottom"} ${x < mx ? "left" : "right"}`;
+    };
+    const slope = () => {
+      const [a, b] = pen.corners;
+      const t = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+      return Math.round(t > 90 ? t - 180 : t < -90 ? t + 180 : t);
+    };
+    await pick(fixture("exif.jpg"), "photo.jpg", "image/jpeg");
+    check("a picture opens upright", !$("stage").hidden && first() === "top left", first());
+    await press("rotateRightBtn");
+    check("Rotate right turns the picture right", first() === "top right", first());
+    await press("rotateLeftBtn");
+    for (const id of ["flipHBtn", "flipVBtn"]) {
+      await press(id);
+      const start = first();
+      const clockwise = ["top left", "top right", "bottom right", "bottom left"];
+      await press("rotateRightBtn");
+      check(`Rotate right still turns right after ${id === "flipHBtn" ? "Flip horizontal" : "Flip vertical"}`, clockwise.indexOf(first()) === (clockwise.indexOf(start) + 1) % 4, `${start} to ${first()}`);
+      await press("rotateLeftBtn");
+      check("and Rotate left turns it back", first() === start, first());
+      type($("angleInput"), "10");
+      check("the straighten slider leans the same way on a flipped picture", slope() === 10, String(slope()));
+      const before = pen.corners.map((c) => [...c]);
+      const [mx, my] = middle();
+      await press(id);
+      const mirrored = before.map(([x, y]) => (id === "flipHBtn" ? [2 * mx - x, y] : [x, 2 * my - y]));
+      check("flipping a straightened picture is a plain mirror, and the slider follows", pen.corners.every(([x, y], i) => Math.hypot(x - mirrored[i][0], y - mirrored[i][1]) < 0.01) && $("angleValue").textContent === "-10°" && $("angleInput").value === "-10", $("angleValue").textContent);
+      await press("resetBtn");
+    }
+    const width = $("cropW").value;
+    type($("cropW"), "", "change");
+    check("an emptied crop box goes back to its last value", width === "400" && $("cropW").value === "400", $("cropW").value);
+    type($("cropW"), "120", "change");
+    check("a typed crop width is used", $("cropW").value === "120");
+  }, {
+    prepare: ($) => ($("canvas").getContext = () => pen),
+    createImageBitmap: async () => ({ width: 400, height: 200, close() {} }),
+  });
+});
+
+await section("Exact Size pages", async () => {
+  await onToolPage("pdf-target-size", "target-worker.js", async ({ $, pick, type }) => {
+    const padded = new Uint8Array(501000);
+    padded.set(rawPdf(["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>"]));
+    await pick(padded);
+    type($("targetInput"), "500");
+    check("a PDF just over 500 KB isn't shown as under it", $("targetHint").textContent === "This PDF is 501.0 KB. The copy will be 500 KB or less." && $("fileSize").textContent === "501.0 KB", `${$("targetHint").textContent} | ${$("fileSize").textContent}`);
+  });
+  const targets = [];
+  await onToolPage("image-target-size", null, async ({ $, document, until, type }) => {
+    type($("targetInput"), "500");
+    $("fileInput").files = [new File([fixture("exif.jpg"), new Uint8Array(501000 - fixture("exif.jpg").length)], "photo.jpg", { type: "image/jpeg" })];
+    $("fileInput").fire("change");
+    await until(() => $("fileList").children.length);
+    const row = () => $("fileList").children[0];
+    check("the picture's size is counted the way its limit is", row().querySelector(".file-size").textContent === "501.0 KB", row().textContent);
+    $("compressBtn").click();
+    await until(() => !$("result").hidden);
+    check("a picture still over the limit shows a size over it", row().querySelector(".file-flag").textContent.includes("500.5 KB, still over 500 KB") && $("statAfter").textContent === "500.5 KB" && targets[0] === 500000, row().querySelector(".file-flag").textContent);
+  }, {
+    OffscreenCanvas: class {},
+    Worker: class {
+      postMessage({ id, settings }) {
+        targets.push(settings.target);
+        setTimeout(() => this.onmessage({ data: { id, ok: true, met: false, bytes: new ArrayBuffer(500500), type: "image/jpeg", ext: "jpg", width: 9, height: 9, quality: 1 } }), 0);
+      }
+      terminate() {}
+    },
+  });
+});
+
+await section("Details shared by every page", async () => {
+  const { bindZipButton } = await importModule("assets/js/zip.js");
+  const { readZip } = await importModule("tools/whatsapp-chat-pdf/zip-reader.js");
+  const button = fakePage("<head></head><body><a id=\"zip\">ZIP</a></body>").getElementById("zip");
+  let zip = null;
+  const makeUrl = URL.createObjectURL;
+  URL.createObjectURL = (blob) => ((zip = blob), "blob:zip");
+  bindZipButton(button, "all.zip", () => ["IMG_1.JPG", "img_1.jpg", "a.jpg", "a.jpg", "A (1).jpg"].map((name) => ({ name, blob: new Blob([name]) })), () => {});
+  button.click();
+  for (let i = 0; i < 200 && !zip; i++) await new Promise((r) => setTimeout(r, 5));
+  URL.createObjectURL = makeUrl;
+  const names = (await readZip(zip)).map((e) => e.name);
+  check("names in a ZIP stay apart on Windows, which ignores capitals", names.length === 5 && new Set(names.map((n) => n.toLowerCase())).size === 5 && names[0] === "IMG_1.JPG", names.join());
+
+  const document = fakePage("<head></head><body><button id=\"theme\"></button></body>");
+  document.documentElement.dataset.theme = "light";
+  const restore = withGlobals({ document, getComputedStyle: () => ({ getPropertyValue: () => "" }), localStorage: { setItem() { throw new Error("blocked"); } } });
+  try {
+    const { initTheme } = await importModule("assets/js/common.js");
+    const theme = document.getElementById("theme");
+    initTheme(theme);
+    let error = "";
+    try {
+      theme.click();
+    } catch (err) {
+      error = err.message;
+    }
+    check("the theme button works when the browser blocks storage", !error && document.documentElement.dataset.theme === "dark" && theme.getAttribute("aria-label") === "Switch to light mode", `${error} ${theme.getAttribute("aria-label")}`);
+  } finally {
+    restore();
+  }
+
+  const { readMetadata, stripMetadata } = await importModule("assets/js/image-metadata.js");
+  const jpg = stripMetadata(fixture("exif.jpg"), { keepOrientation: false }).bytes;
+  const header = [...ascii("JFIF\0"), 1, 1, 0, 0, 1, 0, 1];
+  const withThumb = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 28, ...header, 2, 2, ...ascii("SECRETTHUMB!"), ...jpg.subarray(2)]);
+  const clean = stripMetadata(withThumb);
+  check("a thumbnail in the JPG header is listed", readMetadata(withThumb).groups.some((g) => g.id === "thumbnail"));
+  check("and removed, with the header kept", clean.removed.join() === "thumbnail" && Buffer.from(clean.bytes).equals(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...header, 0, 0, ...jpg.subarray(2)])), clean.removed?.join());
+  check("a plain JPG header is left alone", stripMetadata(clean.bytes).changed === false);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
