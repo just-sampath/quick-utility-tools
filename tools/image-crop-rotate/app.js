@@ -1,7 +1,7 @@
 import { fitQuality } from "../../core/image/quality.js";
 import {
   initTheme,
-  formatBytes,
+  formatDecimalBytes,
   createStatus,
   downloadName,
   bindDropzone,
@@ -620,7 +620,7 @@ async function loadFile(f, notice = "") {
   flipV = false;
   angleInput.value = "0";
   resetOutputDimensions();
-  imageName.textContent = `${f.name} · ${img.width} × ${img.height} · ${formatBytes(f.size)}`;
+  imageName.textContent = `${f.name} · ${img.width} × ${img.height} · ${formatDecimalBytes(f.size)}`;
   dz.hidden = true;
   stage.hidden = false;
   options.hidden = false;
@@ -694,8 +694,8 @@ saveBtn.addEventListener("click", async () => {
     downloadBtn.href = downloadUrl;
     downloadBtn.download = downloadName(file.name, "_edited", EXTENSIONS[gotKind]);
     $("statDims").textContent = `${ow} × ${oh} px`;
-    $("statBefore").textContent = formatBytes(file.size);
-    $("statAfter").textContent = formatBytes(blob.size);
+    $("statBefore").textContent = formatDecimalBytes(file.size, limit);
+    $("statAfter").textContent = formatDecimalBytes(blob.size, limit);
     const notes = [];
     const fits = limit > 0 && blob.size <= limit;
     if (limit && !fits) {

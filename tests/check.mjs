@@ -90,6 +90,23 @@ await section("Pages", () => {
       const hash = createHash("sha256").update(m[1].replace(/\r\n/g, "\n")).digest("base64");
       check(`${rel} inline script hash is in the CSP`, csp.includes(`'sha256-${hash}'`), `sha256-${hash}`);
     }
+    const themeWith = (dark, stored) => {
+      const dataset = {};
+      const page = {
+        document: { documentElement: { dataset } },
+        matchMedia: () => ({ matches: dark }),
+        get localStorage() {
+          if (stored === "blocked") throw new Error("SecurityError");
+          return { theme: stored };
+        },
+      };
+      try {
+        vm.runInNewContext((/<script>([\s\S]*?)<\/script>/.exec(html) || [])[1], page);
+      } catch {}
+      return dataset.theme;
+    };
+    const themes = [themeWith(true, "blocked"), themeWith(false, "blocked"), themeWith(true), themeWith(false), themeWith(true, "light"), themeWith(false, "dark")].join();
+    check(`${rel} starts in the device's theme when storage is blocked or empty, else in the saved one`, themes === "dark,light,dark,light,light,dark", themes);
     check(`${rel} has no inline styles`, !/\sstyle="|<style[\s>]/i.test(html));
     check(`${rel} has the color-scheme meta`, html.includes('<meta name="color-scheme" content="light dark">'));
     const dir = path.dirname(rel);
@@ -2972,7 +2989,7 @@ let pageCount = 0;
 async function onToolPage(tool, workerFile, use, { prepare = () => {}, ...globals } = {}) {
   const document = fakePage(read(`tools/${tool}/index.html`));
   const $ = (id) => document.getElementById(id);
-  prepare($);
+  prepare($, document);
   const worker = workerFile ? loadWorker(`tools/${tool}/${workerFile}`, await cachedEngine()) : null;
   const jobs = [];
   const files = new Map();
@@ -3200,6 +3217,7 @@ for (const name of ["save", "restore", "beginPath", "rect", "clip", "fillRect", 
 
 await section("Image Crop, Rotate & Flip page", async () => {
   const pen = new Pen();
+  let saved = 0;
   await onToolPage("image-crop-rotate", null, async ({ $, pick, press, type }) => {
     const middle = () => pen.corners.reduce(([a, b], [x, y]) => [a + x / 4, b + y / 4], [0, 0]);
     const first = () => {
@@ -3212,7 +3230,9 @@ await section("Image Crop, Rotate & Flip page", async () => {
       const t = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
       return Math.round(t > 90 ? t - 180 : t < -90 ? t + 180 : t);
     };
-    await pick(fixture("exif.jpg"), "photo.jpg", "image/jpeg");
+    const photo = new Uint8Array(250000);
+    photo.set(fixture("exif.jpg"));
+    await pick(photo, "photo.jpg", "image/jpeg");
     check("a picture opens upright", !$("stage").hidden && first() === "top left", first());
     await press("rotateRightBtn");
     check("Rotate right turns the picture right", first() === "top right", first());
@@ -3239,22 +3259,65 @@ await section("Image Crop, Rotate & Flip page", async () => {
     check("an emptied crop box goes back to its last value", width === "400" && $("cropW").value === "400", $("cropW").value);
     type($("cropW"), "120", "change");
     check("a typed crop width is used", $("cropW").value === "120");
+    const save = async (size, limit) => {
+      saved = size;
+      type($("maxKB"), limit);
+      await press("saveBtn");
+      return `${$("statAfter").textContent} | ${$("resultFlag").hidden ? $("resultNote").textContent : $("resultFlag").textContent.slice(0, 33)}`;
+    };
+    const over = await save(201000, "200");
+    check("a crop over its KB limit shows a size over it", over === "201.0 KB | The file is over the 200 KB limit", over);
+    const barely = await save(200040, "200");
+    check("and so does one that is over by a few bytes", barely === "200.04 KB | The file is over the 200 KB limit", barely);
+    const fits = await save(199000, "200");
+    check("a crop under its KB limit shows a size under it", fits === "199.0 KB | Fits the 200 KB limit.", fits);
+    check("the opened picture's size is counted the same way", $("imageName").textContent.endsWith(" · 250.0 KB") && $("statBefore").textContent === "250.0 KB", `${$("imageName").textContent} | ${$("statBefore").textContent}`);
   }, {
-    prepare: ($) => ($("canvas").getContext = () => pen),
+    prepare: ($, document) => {
+      $("canvas").getContext = () => pen;
+      const make = document.createElement;
+      document.createElement = (tag) => Object.assign(make(tag), tag === "canvas" && {
+        getContext: () => new Pen(),
+        toBlob: (done, type) => done(new Blob([new Uint8Array(saved)], { type })),
+      });
+    },
     createImageBitmap: async () => ({ width: 400, height: 200, close() {} }),
   });
 });
 
 await section("Exact Size pages", async () => {
-  await onToolPage("pdf-target-size", "target-worker.js", async ({ $, pick, type }) => {
-    const padded = new Uint8Array(501000);
-    padded.set(rawPdf(["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>"]));
-    await pick(padded);
+  const padded = (size) => {
+    const bytes = new Uint8Array(size);
+    bytes.set(rawPdf(["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>"]));
+    return bytes;
+  };
+  await onToolPage("pdf-target-size", null, async ({ $, choose, pick, press, type }) => {
+    await pick(padded(501000));
     type($("targetInput"), "500");
     check("a PDF just over 500 KB isn't shown as under it", $("targetHint").textContent === "This PDF is 501.0 KB. The copy will be 500 KB or less." && $("fileSize").textContent === "501.0 KB", `${$("targetHint").textContent} | ${$("fileSize").textContent}`);
+    choose("targetUnit", "1000000");
+    type($("targetInput"), "1");
+    const hint = async (size) => {
+      await pick(padded(size));
+      return $("targetHint").textContent;
+    };
+    const under = await hint(999960);
+    check("a PDF just under 1 MB isn't rounded up to it", under === "This PDF is 999.96 KB, already under 1 MB.", under);
+    const over = await hint(1040000);
+    check("a PDF just over 1 MB isn't rounded down to it", over === "This PDF is 1.04 MB. The copy will be 1 MB or less." && $("fileSize").textContent === "1.04 MB", `${over} | ${$("fileSize").textContent}`);
+    await press("compressBtn");
+    check("a PDF that stays just over 1 MB shows a size over it", $("resultFlag").textContent.startsWith("This is the smallest this PDF can get, 1.0004 MB, which is still over 1 MB.") && $("statAfter").textContent === "1.0004 MB", `${$("resultFlag").textContent} | ${$("statAfter").textContent}`);
+  }, {
+    Worker: class {
+      postMessage({ id }) {
+        setTimeout(() => this.onmessage({ data: { id, ok: true, met: false, bytes: new ArrayBuffer(1000400) } }), 0);
+      }
+      terminate() {}
+    },
   });
   const targets = [];
-  await onToolPage("image-target-size", null, async ({ $, document, until, type }) => {
+  let smallest = 500500;
+  await onToolPage("image-target-size", null, async ({ $, choose, until, type }) => {
     type($("targetInput"), "500");
     $("fileInput").files = [new File([fixture("exif.jpg"), new Uint8Array(501000 - fixture("exif.jpg").length)], "photo.jpg", { type: "image/jpeg" })];
     $("fileInput").fire("change");
@@ -3264,12 +3327,18 @@ await section("Exact Size pages", async () => {
     $("compressBtn").click();
     await until(() => !$("result").hidden);
     check("a picture still over the limit shows a size over it", row().querySelector(".file-flag").textContent.includes("500.5 KB, still over 500 KB") && $("statAfter").textContent === "500.5 KB" && targets[0] === 500000, row().querySelector(".file-flag").textContent);
+    choose("targetUnit", "1000000");
+    type($("targetInput"), "1");
+    smallest = 1040000;
+    $("compressBtn").click();
+    await until(() => !$("result").hidden);
+    check("a picture just over 1 MB isn't rounded down to it", row().querySelector(".file-flag").textContent.includes("1.04 MB, still over 1 MB") && row().querySelector(".file-size").textContent.includes("→ 1.04 MB") && $("statAfter").textContent === "1.04 MB", `${row().textContent} | ${$("statAfter").textContent}`);
   }, {
     OffscreenCanvas: class {},
     Worker: class {
       postMessage({ id, settings }) {
         targets.push(settings.target);
-        setTimeout(() => this.onmessage({ data: { id, ok: true, met: false, bytes: new ArrayBuffer(500500), type: "image/jpeg", ext: "jpg", width: 9, height: 9, quality: 1 } }), 0);
+        setTimeout(() => this.onmessage({ data: { id, ok: true, met: false, bytes: new ArrayBuffer(smallest), type: "image/jpeg", ext: "jpg", width: 9, height: 9, quality: 1 } }), 0);
       }
       terminate() {}
     },
