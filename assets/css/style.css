@@ -1997,6 +1997,156 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   cursor: not-allowed;
 }
 
+.ep-form {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sheet);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.ep-picks {
+  display: grid;
+  gap: 14px;
+}
+
+.ep-custom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@container (min-width: 480px) {
+  .ep-form .segmented:has(> :nth-child(4)) {
+    grid-auto-flow: column;
+    grid-template-columns: none;
+  }
+}
+
+@container (min-width: 560px) {
+  .ep-picks {
+    grid-template-columns: 3fr 2fr;
+  }
+  .ep-custom {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.ep-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ep-tips {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding-left: 20px;
+  color: var(--text-secondary);
+  font-size: 0.92em;
+  line-height: 1.45;
+}
+
+.ep-form .hint a,
+.ep-live .hint a {
+  color: var(--accent-text);
+}
+
+.ep-live {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-sheet);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.ep-live p {
+  margin: 0;
+}
+
+.ep-view {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sheet);
+  background: var(--surface-2);
+  box-shadow: var(--shadow);
+}
+
+.ep-canvas {
+  display: block;
+  width: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.ep-canvas:active {
+  cursor: grabbing;
+}
+
+.ep-canvas:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+
+.ep-outcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.ep-output {
+  display: block;
+  max-width: min(100%, 340px);
+  max-height: 220px;
+  border: 1px solid var(--border-strong);
+}
+
+.ep-checks {
+  display: grid;
+  flex: 1 1 260px;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.94em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ep-checks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.ep-checks svg {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 0.2em;
+  color: var(--success);
+}
+
+.ep-checks li[data-ok="false"] {
+  font-weight: 650;
+}
+
+.ep-checks li[data-ok="false"] svg {
+  color: var(--danger);
+}
+
 .icr-stage {
   display: flex;
   flex-direction: column;
