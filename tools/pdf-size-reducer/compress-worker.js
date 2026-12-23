@@ -1,4 +1,4 @@
-importScripts("../../assets/js/qpdf.js", "../../assets/js/pdf-images.js");
+importScripts("../../assets/js/qpdf.js", "../../assets/js/pdf-json.js", "../../assets/js/pdf-images.js");
 
 async function downsample(q, pw, src, dest, opts, progress) {
   const found = pdfFindImages(q, pw, src);

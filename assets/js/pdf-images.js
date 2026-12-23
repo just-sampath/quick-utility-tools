@@ -1,20 +1,6 @@
 const PDF_STRUCTURE = ["--object-streams=generate", "--compress-streams=y", "--recompress-flate", "--compression-level=9"];
 let pdfCodecs = null;
 
-function pdfOk(code) {
-  return code === 0 || code === 3;
-}
-
-function pdfReadJson(q, path) {
-  const json = JSON.parse(new TextDecoder().decode(q.FS.readFile(path)));
-  q.FS.unlink(path);
-  return json;
-}
-
-function pdfResolve(objects, value) {
-  return typeof value === "string" && / R$/.test(value) ? objects["obj:" + value]?.value ?? objects["obj:" + value]?.stream?.dict : value;
-}
-
 function pdfChannels(objects, colorSpace) {
   const cs = pdfResolve(objects, colorSpace);
   if (cs === "/DeviceRGB") return 3;

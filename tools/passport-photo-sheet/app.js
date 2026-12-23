@@ -10,7 +10,8 @@ import {
 import { DECODE_ERRORS, OLD_BROWSER } from "../../core/image/messages.js";
 import { CHECKED_ON, CUSTOM_LIMITS, PHOTO_SIZES, headGuide } from "./sizes.js";
 import { MAX_ZOOM, fitView, moveView, pxPerMm, zoomView } from "./framing.js";
-import { LINE_GRAY, PAPERS, SHEET_DPI, buildSheetPdf, cutLines, mmToPx, pixelSheet, planSheet, pxPerMmToDpi, setJpegDpi } from "./sheet.js";
+import { LINE_GRAY, PAPERS, SHEET_DPI, buildSheetPdf, cutLines, mmToPx, pixelSheet, planSheet, pxPerMmToDpi } from "./sheet.js";
+import { setJpegDpi } from "../../assets/js/jpeg-dpi.js";
 
 initTheme(document.querySelector(".theme-toggle"));
 

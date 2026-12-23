@@ -53,22 +53,6 @@ function insertAfterHeader(b, parts) {
   return out;
 }
 
-export function setDpi(b, dpi) {
-  if (!dpi) return b;
-  for (const s of segments(b)) {
-    if (!isJfif(b, s)) continue;
-    const out = b.slice();
-    out.set([1, dpi >> 8, dpi & 255, dpi >> 8, dpi & 255], s.body + 7);
-    return out;
-  }
-  const jfif = Uint8Array.of(0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 1, dpi >> 8, dpi & 255, dpi >> 8, dpi & 255, 0, 0);
-  const out = new Uint8Array(b.length + jfif.length);
-  out.set(b.subarray(0, 2));
-  out.set(jfif, 2);
-  out.set(b.subarray(2), 2 + jfif.length);
-  return out;
-}
-
 export function addFiller(b, size) {
   let left = size - b.length;
   if (left <= 0) return b;

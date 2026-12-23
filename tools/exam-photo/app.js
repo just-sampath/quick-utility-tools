@@ -2,7 +2,8 @@ import { initTheme, formatBytes, createStatus, downloadName, bindDropzone, bindW
 import { sniffImages } from "../../core/image/files.js";
 import { DECODE_ERRORS } from "../../core/image/messages.js";
 import { RULES_READ, PRESETS, presetFor, byteLimits } from "./presets.js";
-import { setDpi, fitRange, checkFile } from "./jpeg.js";
+import { setJpegDpi } from "../../assets/js/jpeg-dpi.js";
+import { fitRange, checkFile } from "./jpeg.js";
 import { radians, coverScale, wholeScale, zoomRange, place, zoomAt, hasWhiteEdges, sliderToScale, scaleToSlider } from "./frame.js";
 
 initTheme(document.querySelector(".theme-toggle"));
@@ -436,7 +437,7 @@ makeBtn.addEventListener("click", async () => {
     out = render();
     const encode = (quality) =>
       new Promise((resolve, reject) => out.toBlob((blob) => (blob?.type === "image/jpeg" ? resolve(blob.arrayBuffer()) : reject(new Error("encode"))), "image/jpeg", quality / 100)).then((buffer) =>
-        setDpi(new Uint8Array(buffer), rule.dpi),
+        rule.dpi ? setJpegDpi(new Uint8Array(buffer), rule.dpi) : new Uint8Array(buffer),
       );
     const made = await fitRange(encode, byteLimits(rule));
     if (mine !== version) return;

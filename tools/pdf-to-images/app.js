@@ -3,6 +3,7 @@ import { createPdfFileTool } from "../../core/pdf/single-file.js";
 import { ENGINE_FAILED, damaged } from "../../core/pdf/messages.js";
 import { parsePageRanges, pagesIn } from "../../core/pdf/page-ranges.js";
 import { openPdf, drawPdfPage } from "../../assets/js/pdfjs.js";
+import { MAX_PIXELS } from "../../assets/js/codecs.js";
 import { bindZipButton } from "../../assets/js/zip.js";
 
 initTheme(document.querySelector(".theme-toggle"));
@@ -22,7 +23,6 @@ const zipBtn = document.getElementById("zipBtn");
 const downloadBtn = document.getElementById("downloadBtn");
 const template = document.getElementById("pageTemplate");
 
-const MAX_PIXELS = 16777216;
 const MAX_SIDE = 16384;
 const THUMB = 320;
 const TYPES = { jpeg: ["image/jpeg", "jpg"], png: ["image/png", "png"] };

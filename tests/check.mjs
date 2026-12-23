@@ -181,7 +181,8 @@ await section("Crop drag keeps the chosen ratio", () => {
 
 await section("Exam Photo and Signature", async () => {
   const { PRESETS, presetFor, byteLimits, RULES_READ } = await importModule("tools/exam-photo/presets.js");
-  const { readJpeg, setDpi, addFiller, fitRange, checkFile } = await importModule("tools/exam-photo/jpeg.js");
+  const { readJpeg, addFiller, fitRange, checkFile } = await importModule("tools/exam-photo/jpeg.js");
+  const { setJpegDpi } = await importModule("assets/js/jpeg-dpi.js");
   const { place, zoomAt, coverScale, wholeScale, zoomRange, hasWhiteEdges, sliderToScale, scaleToSlider } = await importModule("tools/exam-photo/frame.js");
 
   const numbers = Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, [p.width, p.height, p.minKB, p.maxKB].join()]));
@@ -202,8 +203,8 @@ await section("Exam Photo and Signature", async () => {
   const info = readJpeg(small);
   check("reads a JPG's pixel size", info.ok && info.width === 140 && info.height === 60 && info.dpi === 0);
   check("a cut-off JPG fails the check", !readJpeg(small.subarray(0, 2000)).ok);
-  check("DPI is written into the JFIF header without changing the size", readJpeg(setDpi(small, 200)).dpi === 200 && setDpi(small, 200).length === small.length);
-  check("DPI is added when there is no JFIF header", readJpeg(setDpi(jpeg(100, 140, 60, false), 300)).dpi === 300);
+  check("DPI is written into the JFIF header without changing the size", readJpeg(setJpegDpi(small, 200)).dpi === 200 && setJpegDpi(small, 200).length === small.length);
+  check("DPI is added when there is no JFIF header", readJpeg(setJpegDpi(jpeg(100, 140, 60, false), 300)).dpi === 300);
   let filled = "";
   for (const target of [small.length + 1, small.length + 5, 10752, small.length + 65535, small.length + 65537, small.length + 65539, 200000]) {
     const out = addFiller(small, target);
@@ -351,7 +352,8 @@ await section("Settings lock while a tool works", () => {
 
 await section("Passport photo sheet", async () => {
   const { PHOTO_SIZES, CUSTOM_LIMITS, headGuide } = await importModule("tools/passport-photo-sheet/sizes.js");
-  const { PAPERS, planSheet, sheetCells, cutLines, pixelSheet, mmToPx, setJpegDpi, buildSheetPdf } = await importModule("tools/passport-photo-sheet/sheet.js");
+  const { PAPERS, planSheet, sheetCells, cutLines, pixelSheet, mmToPx, buildSheetPdf } = await importModule("tools/passport-photo-sheet/sheet.js");
+  const { setJpegDpi } = await importModule("assets/js/jpeg-dpi.js");
   const { fitView, moveView, zoomView, pxPerMm, MAX_ZOOM } = await importModule("tools/passport-photo-sheet/framing.js");
   const size = (id) => PHOTO_SIZES.find((s) => s.id === id);
   const near = (a, b, tolerance = 0.001) => Math.abs(a - b) <= tolerance;
@@ -1158,7 +1160,7 @@ function dumpPdf(q, bytes) {
 }
 
 async function samplePdf(filter = "/DCTDecode") {
-  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const { createPdf } = await importModule("assets/js/pdf-writer.js");
   const pdf = createPdf();
   const catalogId = pdf.reserve();
   const pagesId = pdf.reserve();
@@ -1182,7 +1184,7 @@ async function samplePdf(filter = "/DCTDecode") {
 }
 
 async function longPdf(count) {
-  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const { createPdf } = await importModule("assets/js/pdf-writer.js");
   const pdf = createPdf();
   const catalogId = pdf.reserve();
   const pagesId = pdf.reserve();
@@ -1202,7 +1204,7 @@ async function longPdf(count) {
 }
 
 async function formPdf({ page = "", acro = "", extra = null, bare = false } = {}) {
-  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const { createPdf } = await importModule("assets/js/pdf-writer.js");
   const pdf = createPdf();
   const ids = Object.fromEntries(["catalog", "pages", "page", "content", "font", "acro", "info", "on", "off", "name", "code", "notes", "agree", "bare", "group", "red", "blue", "state", "langs", "total", "fixed", "locked"].map((k) => [k, pdf.reserve()]));
   const text = (s) => new TextEncoder().encode(s);
@@ -1285,7 +1287,7 @@ function formFacts(q, bytes) {
 }
 
 async function activePdf() {
-  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const { createPdf } = await importModule("assets/js/pdf-writer.js");
   const pdf = createPdf();
   const [catalogId, pagesId, pageId, contentId, openId, scriptId, fileId, specId, linkId, fieldId, infoId] = Array.from({ length: 11 }, () => pdf.reserve());
   pdf.object(contentId, "", new TextEncoder().encode("q 0 0 1 rg 50 50 100 100 re f Q"));
@@ -1473,7 +1475,7 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
 
   const { stampMatrix } = await importModule("tools/pdf-sign/placement.js");
   const signPdf = await (async () => {
-    const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+    const { createPdf } = await importModule("assets/js/pdf-writer.js");
     const pdf = createPdf();
     const [cat, tree, info, font, field, look, link, seal, sealField] = Array.from({ length: 9 }, () => pdf.reserve());
     const kids = [];
@@ -1649,7 +1651,7 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   check("exact size treats a damaged file as damaged", !r.ok && !r.needsPassword && !r.wrongPassword && !r.fatal, JSON.stringify(r));
 
   const { crc32: pngCrc } = await importModule("assets/js/zip.js");
-  const { createPdf, flate } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const { createPdf, flate } = await importModule("assets/js/pdf-writer.js");
   const sameBytes = (a, b) => Buffer.from(a).equals(Buffer.from(b));
   const jpeg = fixture("exif.jpg");
   function pngPixels(png) {
@@ -2216,7 +2218,7 @@ await section("Extract Text", async () => {
     };
     check("the page keeps its own pictures", imageOf(out) === imageOf(scanPdf));
   }
-  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const { createPdf } = await importModule("assets/js/pdf-writer.js");
   const boxed = createPdf();
   const [cat, kids, info, content, pageId] = [boxed.reserve(), boxed.reserve(), boxed.reserve(), boxed.reserve(), boxed.reserve()];
   const oldLayer = boxed.reserve();
@@ -2997,7 +2999,8 @@ const uprightPhoto = () => {
 };
 
 await section("Photo details stay out of saved files", async () => {
-  const { readMetadata } = await importModule("assets/js/image-metadata.js");
+  const { sniffImage } = await importModule("assets/js/codecs.js");
+  const { readMetadata, stripMetadata } = await importModule("assets/js/image-metadata.js");
   const photo = uprightPhoto();
   check("the test photo is upright and carries GPS", readMetadata(photo).orientation === 1 && readMetadata(photo).groups.some((g) => g.id === "gps"));
 
@@ -3017,12 +3020,12 @@ await section("Photo details stay out of saved files", async () => {
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qut-reduce-"));
   const url = (rel) => JSON.stringify(pathToFileURL(path.join(ROOT, rel)).href);
-  fs.writeFileSync(path.join(tmp, "codecs.mjs"), `export * from ${url("assets/js/codecs.js")};\nexport const encodeJpeg = async () => new ArrayBuffer(1000000);\nexport const encodePng = encodeJpeg;\nexport const encodeWebp = encodeJpeg;\n`);
+  fs.writeFileSync(path.join(tmp, "codecs.mjs"), `export * from ${url("assets/js/codecs.js")};\nexport const encodeJpeg = async () => self.encoded;\nexport const encodePng = encodeJpeg;\nexport const encodeWebp = encodeJpeg;\n`);
   fs.writeFileSync(path.join(tmp, "worker.mjs"), read("tools/image-size-reducer/compress-worker.js").replace(/"\.\.\/\.\.\/([^"]+)"/g, (_, rel) => (rel.endsWith("codecs.js") ? '"./codecs.mjs"' : url(rel))));
   const replies = [];
   const pixels = { fillRect() {}, drawImage() {}, getImageData: (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }) };
   const undo = withGlobals({
-    self: { postMessage: (m) => replies.push(m) },
+    self: { postMessage: (m) => replies.push(m), encoded: new ArrayBuffer(1000000) },
     createImageBitmap: async () => ({ width: 40, height: 30, close() {} }),
     OffscreenCanvas: class { getContext() { return pixels; } },
   });
@@ -3035,6 +3038,11 @@ await section("Photo details stay out of saved files", async () => {
       const meta = reply.ok && readMetadata(new Uint8Array(reply.bytes));
       check(`Image Size Reducer returns a ${kind} it can't shrink without its location, still upright`, reply.ok && reply.kept && reply.cleaned && meta.orientation === 6 && !meta.groups.some((g) => g.id === "gps") && !holds(new Uint8Array(reply.bytes), "TestModel"), JSON.stringify({ ok: reply.ok, kept: reply.kept }));
     }
+    replies.length = 0;
+    self.encoded = buf(stripMetadata(photo).bytes);
+    await self.onmessage({ data: { id: 1, kind: "jpeg", file: new Blob([photo]), settings: { unit: "percent", width: 100, height: 100, format: "jpeg", quality: 75, dpi: 300 } } });
+    const sized = replies.find((m) => "ok" in m);
+    check("Image Size Reducer writes the resolution it was given", sized.ok && !sized.kept && sniffImage(new Uint8Array(sized.bytes)).dpi === 300, JSON.stringify({ ok: sized.ok, error: sized.error }));
   } finally {
     undo();
     fs.rmSync(tmp, { recursive: true, force: true });

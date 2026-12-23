@@ -1,4 +1,4 @@
-import { flate } from "../images-to-pdf/pdf-writer.js";
+import { flate } from "../../assets/js/pdf-writer.js";
 import { clusters, latinCode, trace } from "./glyphs.js";
 import { dayOf } from "./chat-parser.js";
 

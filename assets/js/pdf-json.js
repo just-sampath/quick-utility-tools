@@ -2,6 +2,22 @@ const PDF_REF = /^\d+ \d+ R$/;
 const PDF_DOC = new Map([..."˘ˇˆ˙˝˛˚˜"].map((ch, i) => [0x18 + i, ch]).concat([..."•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž"].map((ch, i) => [0x80 + i, ch]), [[0xa0, "€"]]));
 const PDF_DOC_CODES = new Map([...PDF_DOC].map(([code, ch]) => [ch, code]));
 
+function pdfOk(code) {
+  return code === 0 || code === 3;
+}
+
+function pdfReadJson(q, path) {
+  const json = JSON.parse(new TextDecoder().decode(q.FS.readFile(path)));
+  q.FS.unlink(path);
+  return json;
+}
+
+function pdfResolve(objects, value) {
+  if (typeof value !== "string" || !PDF_REF.test(value)) return value;
+  const o = objects["obj:" + value];
+  return o?.value ?? o?.stream?.dict ?? value;
+}
+
 function pdfText(raw) {
   if (typeof raw !== "string") return "";
   if (raw.startsWith("u:")) return raw.slice(2);

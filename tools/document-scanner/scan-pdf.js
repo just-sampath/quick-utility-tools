@@ -1,4 +1,4 @@
-import { createPdf } from "../images-to-pdf/pdf-writer.js";
+import { createPdf } from "../../assets/js/pdf-writer.js";
 
 const PDF_PAGES = { a4: [595.28, 841.89], letter: [612, 792] };
 const IMAGE_KINDS = {

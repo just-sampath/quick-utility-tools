@@ -9,25 +9,8 @@ const HIDDEN = 2 | 32;
 const NEWLINE = Uint8Array.of(10);
 const PNG_SIG = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-function pdfOk(code) {
-  return code === 0 || code === 3;
-}
-
-function pdfReadJson(q, path) {
-  const json = JSON.parse(new TextDecoder().decode(q.FS.readFile(path)));
-  q.FS.unlink(path);
-  return json;
-}
-
 function refOf(value) {
-  return typeof value === "string" && /^\d+ \d+ R$/.test(value) ? value : null;
-}
-
-function pdfResolve(objects, value) {
-  const ref = refOf(value);
-  if (!ref) return value;
-  const o = objects["obj:" + ref];
-  return o?.value ?? o?.stream?.dict ?? value;
+  return typeof value === "string" && PDF_REF.test(value) ? value : null;
 }
 
 function dictOf(objects, value) {
