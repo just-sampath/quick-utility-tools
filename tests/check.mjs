@@ -485,6 +485,125 @@ await section("Image sniffing", async () => {
   check("capSize scales large images under the limit", big.capped && big.width * big.height <= MAX_PIXELS);
 });
 
+await section("QR code maker", async () => {
+  const { encodeQr, qrSvg, qrPixels } = await importModule("tools/qr-code/qr-encode.js");
+  const { linkText, wifiText, fileStem, describe, showHidden } = await importModule("tools/qr-code/qr-content.js");
+
+  const known = [
+    ["https://example.com/menu?table=12", "M", 3, 3, "M", "499af7ea62b755e9"],
+    ["0123456789012345", "H", 0, 1, "H", "a69a1ed8d6f3dce4"],
+    ["HTTPS://EXAMPLE.COM/A-1", "Q", 7, 2, "Q", "f6607c36464fd02c"],
+    ["నమస్తే 👋 ".repeat(30), "M", 2, 22, "M", "603b8c567b18f358"],
+    ["x".repeat(2953), "L", 2, 40, "L", "28b307e2bd81e3ef"],
+  ];
+  for (const [text, level, mask, version, kept, hash] of known) {
+    const qr = encodeQr(text, level, mask);
+    const got = createHash("sha256").update(qr.grid).digest("hex").slice(0, 16);
+    check(`QR version ${version}-${kept} matches qrcode-generator square for square`, qr.version === version && qr.level === kept && got === hash, `${qr.version}-${qr.level} ${got}`);
+  }
+  check("spare room raises the protection level", encodeQr("HELLO", "M").level === "H" && encodeQr("HELLO", "M").version === 1);
+  let tooLong = null;
+  try {
+    encodeQr("x".repeat(2954), "L");
+  } catch (err) {
+    tooLong = err;
+  }
+  check("text over the QR limit is refused", tooLong instanceof RangeError);
+
+  const qr = encodeQr("https://example.com", "Q");
+  const drawn = new Uint8Array(qr.size * qr.size);
+  for (const [, x, y, w] of qrSvg(qr).matchAll(/M(\d+) (\d+)h(\d+)v1/g)) drawn.fill(1, (y - 4) * qr.size + (x - 4), (y - 4) * qr.size + (x - 4) + Number(w));
+  check("the SVG draws the same squares as the code", Buffer.compare(Buffer.from(drawn), Buffer.from(qr.grid)) === 0);
+  const image = qrPixels(qr, 1000);
+  check("the PNG uses whole pixels per square and is never smaller than asked", image.width >= 1000 && image.width === image.scale * (qr.size + 8));
+
+  const link = (text) => linkText(text).text;
+  check("a bare address gets https://", link(" example.com/a ") === "https://example.com/a" && link("localhost:8000") === "https://localhost:8000");
+  check("complete addresses are left alone", ["http://a.in", "upi://pay?pa=a@b", "mailto:a@b.in", "tel:112"].every((t) => link(t) === t));
+  check("broken links are refused", ["", "two words.com", "https://", "http://."].every((t) => linkText(t).error));
+  const wifi = wifiText({ name: 'My;Home:"5G"', password: "a\\b;c,d", security: "WPA", hidden: true });
+  const wifiRead = describe(wifi.text);
+  check("Wi-Fi details with special characters survive", wifiRead.password === "a\\b;c,d" && wifiRead.rows[0][1] === 'My;Home:"5G"' && wifiRead.rows.some(([k]) => k === "Hidden"), wifi.text);
+  check("an open network has no password in its code", wifiText({ name: "Cafe", password: "left over", security: "nopass" }).text === "WIFI:T:nopass;S:Cafe;;");
+  check("missing or oversized Wi-Fi details are refused", wifiText({ name: "", password: "12345678", security: "WPA" }).error && wifiText({ name: "A", password: "", security: "WPA" }).error && wifiText({ name: "తెలుగు వైఫై ఇల్లు", password: "12345678", security: "WPA" }).error);
+  check("download names are safe", fileStem("link", "https://www.example.com/a/b") === "example.com" && fileStem("link", "tel:112") === "link" && fileStem("wifi", wifi.text) === "wifi");
+
+  const site = (text) => describe(text).rows[0][1];
+  check("a link with a fake site before the @ shows the real one", site("https://mybank.com@evil.example/login") === "evil.example" && describe("https://mybank.com@evil.example/login").flags.length === 1);
+  check("look-alike letters are shown in plain form", site("https://\u0430pple.com") === "xn--pple-43d.com" && describe("https://\u0430pple.com").flags.length === 1);
+  check("number addresses, short links and http are flagged", ["https://192.168.1.5/a", "https://bit.ly/abc", "http://example.com"].every((t) => describe(t).flags.length === 1));
+  check("an ordinary link has no warning", describe("https://example.com/a?b=c@d").flags.length === 0);
+  check("only web links can be opened", ["javascript:alert(1)", "data:text/html,hi", "upi://pay?pa=a@b", "tel:112", "hello"].every((t) => !describe(t).href));
+  check("invisible characters are shown", showHidden("a\u202eb\u0000\n") === "a[U+202E]b[U+0000]\n");
+  const upi = describe("upi://pay?pa=shop@bank&pn=My%20Shop&am=250");
+  check("a UPI code shows who is paid and how much", upi.rows.map((r) => r[1]).join() === "shop@bank,My Shop,₹250" && upi.flags.length === 1);
+
+  const app = read("tools/qr-code/app.js");
+  check("scanned text never goes in as HTML and nothing opens by itself", !/innerHTML|insertAdjacentHTML|window\.open|location\s*[.=]/.test(app));
+});
+
+await section("QR code reader", async () => {
+  const { encodeQr, qrPixels } = await importModule("tools/qr-code/qr-encode.js");
+  const worker = read("tools/qr-code/qr-worker.js");
+  const base = (/ZXING = "([^"]+)"/.exec(worker) || [])[1];
+  const dir = path.join(os.tmpdir(), "quick-utility-tools-check", `zxing-wasm-${(/@([^/]+)\//.exec(base) || [])[1]}`);
+  const files = ["share.js", "reader/index.js", "reader/zxing_reader.wasm"];
+  const remote = { "share.js": "es/share.js", "reader/index.js": "es/reader/index.js", "reader/zxing_reader.wasm": "reader/zxing_reader.wasm" };
+  if (offline && files.some((file) => !fs.existsSync(path.join(dir, file)))) {
+    console.log("  skipped: the reader is not cached; run once without --offline");
+    return;
+  }
+  fs.mkdirSync(path.join(dir, "reader"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
+  for (const file of files) {
+    const local = path.join(dir, file);
+    if (fs.existsSync(local)) continue;
+    const res = await fetch(base + remote[file]);
+    if (!res.ok) throw new Error(`download failed: ${base + remote[file]} (${res.status})`);
+    fs.writeFileSync(local + ".part", Buffer.from(await res.arrayBuffer()));
+    fs.renameSync(local + ".part", local);
+  }
+  const zxing = await import(pathToFileURL(path.join(dir, "reader", "index.js")).href);
+  await zxing.prepareZXingModule({ overrides: { wasmBinary: fs.readFileSync(path.join(dir, "reader", "zxing_reader.wasm")) }, fireImmediately: true });
+  const options = new Function(`return ${(/OPTIONS = (\{[^}]+\})/.exec(worker) || [])[1]}`)();
+  const readBack = async (image) => (await zxing.readBarcodes({ data: image.rgba, width: image.width, height: image.height }, options)).map((r) => r.text);
+  const alphabet = "abcdefghijklmnopqrstuvwxyz ABC 0123456789 -_/?&=;:\\\"' తెలుగు हिन्दी é 👋 \n";
+  const letters = [...alphabet];
+  const text = (length) => Array.from({ length }, (_, i) => letters[(i * 7 + length) % letters.length]).join("");
+  const versions = new Set();
+  const wrong = [];
+  for (const level of ["M", "Q", "H"]) {
+    for (let length = 1; length < 1400; length = Math.ceil(length * 1.35) + 1) {
+      let qr;
+      try {
+        qr = encodeQr(text(length), level);
+      } catch {
+        break;
+      }
+      versions.add(qr.version);
+      const got = await readBack(qrPixels(qr, 500));
+      if (got.length !== 1 || got[0] !== text(length)) wrong.push(`${level} ${length}`);
+    }
+  }
+  for (const sample of ["7", "00123", "31415926535", "A", "AB-1", "WIFI:T:WPA;S:Home;P:12345678;;", "a\u0001b", "ÀÉ"]) {
+    const got = await readBack(qrPixels(encodeQr(sample), 300));
+    if (got[0] !== sample) wrong.push(sample);
+  }
+  check(`the pinned reader reads back every code (${versions.size} sizes)`, !wrong.length && versions.size > 15, wrong.join(", "));
+
+  const one = qrPixels(encodeQr("first"), 200);
+  const two = qrPixels(encodeQr("second"), 200);
+  const both = { width: one.width + two.width, height: Math.max(one.height, two.height) };
+  both.rgba = new Uint8ClampedArray(both.width * both.height * 4).fill(255);
+  for (const [part, left] of [[one, 0], [two, one.width]]) {
+    for (let y = 0; y < part.height; y++) both.rgba.set(part.rgba.subarray(y * part.width * 4, (y + 1) * part.width * 4), (y * both.width + left) * 4);
+  }
+  check("two codes in one picture are both found", (await readBack(both)).sort().join() === "first,second");
+  const light = { ...one, rgba: one.rgba.map((v, i) => (i % 4 === 3 ? 255 : 255 - v)) };
+  check("a white-on-black code is read", (await readBack(light))[0] === "first");
+  check("a picture without a code finds nothing", (await readBack({ width: 300, height: 300, rgba: new Uint8ClampedArray(360000).fill(255) })).length === 0);
+});
+
 await section("Image metadata", async () => {
   const { readMetadata, stripMetadata } = await importModule("tools/image-metadata/metadata.js");
   for (const name of ["exif.jpg", "exif.png", "exif.webp"]) {

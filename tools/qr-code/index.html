@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-0ZxDdlRWLE0snWOzNyQGBvzFX1j3aKuKK8buDOlluUk=' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src data:; worker-src 'self'; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#e9eaec" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Make QR codes for links, text and Wi-Fi, or read one from a photo, a screenshot or your camera. Nothing is uploaded.">
+  <title>QR Code Maker &amp; Reader | Quick Utility Tools</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%2317191e'/%3E%3Cpath d='M6 3.5h8.5l4 4v13H6z' fill='%23e9eaec'/%3E%3Cpath d='M14.5 3.5v4h4z' fill='%23b8235a'/%3E%3Cpath d='M9 12h6.5M9 15.5h4.5' stroke='%232453d6' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
+  <script>
+    document.documentElement.dataset.theme =
+      localStorage.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  </script>
+  <link rel="preload" href="../../assets/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="modulepreload" href="../../assets/js/common.js">
+  <link rel="modulepreload" href="../../core/image/messages.js">
+  <link rel="modulepreload" href="./qr-content.js">
+  <link rel="stylesheet" href="../../assets/css/style.css">
+</head>
+<body data-category="image">
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="../../index.html">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="mark-page" d="M6 3.5h8.5l4 4v13H6z"/><path class="mark-fold" d="M14.5 3.5v4h4z"/><path class="mark-line" d="M9 12h6.5M9 15.5h4.5"/></svg>
+        </span>
+        <span>Quick Utility Tools</span>
+      </a>
+      <div class="header-right">
+        <span class="header-badge"><span class="privacy-dot" aria-hidden="true"></span>No uploads</span>
+        <button class="theme-toggle" type="button" aria-label="Toggle dark mode">
+          <svg class="icon-moon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="tool-main container tool-wide">
+    <div class="tool-head">
+      <div class="tool-crumb">
+        <a class="back-link" href="../../index.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All tools</a>
+        <span class="tool-category-pill">Image tools</span>
+      </div>
+      <div class="tool-head-main">
+        <span class="tool-title-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2v2M20 14v2h-2M14 20h2M20 20h-.01M18 18h-.01"/></svg>
+        </span>
+        <div class="tool-title-copy">
+          <h1>QR Code Maker &amp; Reader</h1>
+          <p>Make a QR code for a link, some text or your Wi-Fi, ready to print. Or see what a code holds before you open it.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <fieldset class="field">
+        <legend class="visually-hidden">What do you want to do?</legend>
+        <div class="segmented qr-mode">
+            <label><input class="visually-hidden" type="radio" name="mode" value="make" checked><span>Make a code</span></label>
+            <label><input class="visually-hidden" type="radio" name="mode" value="read"><span>Read a code</span></label>
+        </div>
+      </fieldset>
+
+      <div class="qr-card" id="makeCard">
+        <fieldset class="field">
+          <legend class="field-label">What should the code hold?</legend>
+          <div class="segmented">
+            <label><input class="visually-hidden" type="radio" name="kind" value="link" checked><span>Link</span></label>
+            <label><input class="visually-hidden" type="radio" name="kind" value="text"><span>Text</span></label>
+            <label><input class="visually-hidden" type="radio" name="kind" value="wifi"><span>Wi-Fi</span></label>
+          </div>
+        </fieldset>
+
+        <div class="field" id="linkField">
+          <label class="field-label" for="linkInput">Link</label>
+          <input class="input" id="linkInput" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="example.com/menu">
+        </div>
+
+        <div class="field" id="textField" hidden>
+          <label class="field-label" for="textInput">Text</label>
+          <textarea class="input qr-textarea" id="textInput" rows="4" autocomplete="off"></textarea>
+        </div>
+
+        <div class="qr-wifi" id="wifiFields" hidden>
+          <div class="field">
+            <label class="field-label" for="wifiName">Network name</label>
+            <input class="input" id="wifiName" type="text" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <p class="hint">Capital letters and spaces have to match exactly.</p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="wifiSecurity">Security</label>
+            <select id="wifiSecurity">
+              <option value="WPA" selected>WPA, WPA2 or WPA3 (most routers)</option>
+              <option value="WEP">WEP (very old routers)</option>
+              <option value="nopass">No password</option>
+            </select>
+          </div>
+          <div class="field" id="wifiPasswordField">
+            <label class="field-label" for="wifiPassword">Password</label>
+            <input class="input" id="wifiPassword" type="text" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <p class="hint">Shown as you type so you can check it. It isn't saved. Anyone who scans the code can see it.</p>
+          </div>
+          <label class="check-row"><input type="checkbox" id="wifiHidden"><span>This network is hidden</span></label>
+        </div>
+      </div>
+
+      <div class="options" id="options">
+        <fieldset class="field">
+          <legend class="field-label">Damage protection</legend>
+          <div class="segmented">
+            <label><input class="visually-hidden" type="radio" name="level" value="M" checked><span>Standard</span></label>
+            <label><input class="visually-hidden" type="radio" name="level" value="Q"><span>High</span></label>
+            <label><input class="visually-hidden" type="radio" name="level" value="H"><span>Highest</span></label>
+          </div>
+          <p class="hint">Higher settings keep working when part of the code is scratched or covered, but the pattern gets busier.</p>
+        </fieldset>
+        <div class="field">
+          <label class="field-label" for="sizeSelect">PNG size</label>
+          <select id="sizeSelect">
+            <option value="500">About 500 px, for screens</option>
+            <option value="1000" selected>About 1000 px, prints up to 8 cm</option>
+            <option value="2000">About 2000 px, prints up to 17 cm</option>
+            <option value="3000">About 3000 px, prints up to 25 cm</option>
+          </select>
+          <p class="hint">The SVG stays sharp at any size, so use it for posters and signs.</p>
+        </div>
+        <div class="actions">
+          <button class="btn btn-primary" id="makeBtn" type="button">Make QR code</button>
+        </div>
+      </div>
+
+      <label class="dropzone" id="dropzone" hidden>
+        <input type="file" id="fileInput" accept="image/*,.heic,.heif,.avif" class="visually-hidden">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2v2M20 14v2h-2M14 20h2M20 20h-.01M18 18h-.01"/></svg>
+        <strong>Choose a picture of a QR code</strong>
+        <span>Or drop it here, or paste a screenshot</span>
+        <span class="dropzone-cta">Browse files</span>
+        <span class="dropzone-formats">JPG, PNG, WebP, HEIC, AVIF, GIF or BMP</span>
+      </label>
+
+      <div class="actions qr-read-actions" id="readActions" hidden>
+        <button class="btn btn-secondary" id="cameraBtn" type="button">Use the camera</button>
+        <button class="btn btn-secondary" id="pasteBtn" type="button">Paste a picture</button>
+      </div>
+
+      <div class="qr-camera" id="cameraView" hidden>
+        <video class="qr-video" id="video" muted playsinline aria-label="Camera view"></video>
+        <button class="btn btn-secondary" id="stopBtn" type="button">Stop camera</button>
+      </div>
+
+      <div class="msg" id="msg" role="status" aria-live="polite" hidden></div>
+
+      <div class="result" id="made" hidden>
+        <h2>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+          <span>QR code ready</span>
+        </h2>
+        <div class="qr-made">
+          <img class="qr-preview" id="preview" alt="The QR code you made">
+          <div class="qr-made-text">
+            <p class="qr-checked">Read back from both files, and it holds exactly this:</p>
+            <div class="qr-text" id="madeText" dir="auto"></div>
+            <p class="hint" id="madeHint"></p>
+            <p class="flag" id="madeFlag" hidden></p>
+          </div>
+        </div>
+        <a class="btn btn-primary" id="pngBtn" download>Download PNG</a>
+        <a class="btn btn-secondary" id="svgBtn" download>Download SVG</a>
+      </div>
+
+      <div class="qr-found" id="found" aria-live="polite" hidden></div>
+    </div>
+  </main>
+
+  <template id="itemTemplate">
+    <li class="file-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>
+      <div class="file-meta">
+        <div class="file-name"></div>
+        <div class="file-size"></div>
+      </div>
+      <button class="btn-danger-ghost" type="button" data-remove>Remove</button>
+    </li>
+  </template>
+
+  <template id="outTemplate">
+    <section class="ocr-out">
+      <h3 class="ocr-name"></h3>
+      <p class="hint ocr-meta"></p>
+      <p class="flag ocr-flag" hidden></p>
+      <textarea class="ocr-text" rows="8" dir="auto" readonly spellcheck="false"></textarea>
+      <div class="actions">
+        <button class="btn btn-primary" type="button" data-copy>Copy text</button>
+        <a class="btn btn-secondary" data-txt download>Download .txt</a>
+        <button class="btn btn-secondary" type="button" data-pdf hidden>Searchable PDF</button>
+      </div>
+    </section>
+  </template>
+
+  <footer class="site-footer">
+    <div class="container">© Quick Utility Tools. Files never leave your device.</div>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

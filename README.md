@@ -221,6 +221,17 @@ Copies the text out of photos, screenshots and scanned PDFs, one file or many at
 - **Stop** ends the whole run, and the files read before it are still shown.
 - Results can be copied, saved as .txt (one file, or one combined file for a batch) or saved as a searchable PDF. The searchable PDF keeps each page as it looks and adds invisible, selectable text. For a PDF only the scanned pages get the text layer, and the rest of the file is kept as it was. Pages with low confidence, unclear lines left out by photo mode, or no text found are flagged.
 
+### QR Code Maker and Reader
+
+Makes QR codes for links, text and Wi-Fi, and shows what a code holds without opening it.
+
+- **Make** takes a link (`https://` is added when it's missing), any text up to about 2,900 characters, or a Wi-Fi network name, security type and password. The code is drawn by a small encoder in this repo, always black on white with the white edge scanners need.
+- **Damage protection** is Standard (still reads with about 15% of the code damaged), High (25%) or Highest (30%). Text too long for Standard drops to 7%.
+- Every code is read back from both finished files, and the downloads appear only when both hold exactly what you typed. The PNG uses whole pixels per square at about 500 to 3000 px, and the SVG stays sharp at any size.
+- **Read** opens JPG, PNG, WebP, HEIC and AVIF, plus GIF and BMP where the browser can, by file, drag and drop or paste. It finds up to 20 codes in one picture, including tilted and white-on-black ones. **Use the camera** scans live and stops at the first code.
+- The full content is shown as plain text and nothing opens by itself. Links also show the site they really go to, with a warning for addresses that use an `@`, look-alike letters, a bare number address, a known link shortener or plain `http`. Invisible characters are shown as codes such as `[U+202E]`. Wi-Fi and UPI payment codes are split into their parts.
+- Reading runs [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (about 340 KB from jsDelivr) in a Web Worker, fetched the first time you make or read a code. Pictures, camera frames and passwords stay on the device, and nothing is saved.
+
 ## Run locally
 
 There's no build step and no npm install: plain HTML, CSS and ES modules. Third-party engines load from jsDelivr at pinned versions, only when a tool needs them.
@@ -276,6 +287,7 @@ tools/document-scanner/        tool page, UI script, scan worker, geometry/clean
 tools/image-metadata/          tool page, UI script and metadata parser (no worker)
 tools/extract-text/            tool page, UI script, OCR loader, Tesseract, photo mode and PDF text layer workers
 tools/extract-text/models/     PaddleOCR detection and recognition models (ONNX) used by photo mode
+tools/qr-code/                 tool page, UI script, QR encoder, content checks and reader worker
 tests/check.mjs                dependency-free checks (node tests/check.mjs)
 tests/fixtures/                small JPG, PNG and WebP files carrying EXIF and GPS data
 ```
@@ -288,6 +300,6 @@ The code in this repository is released under the [MIT License](LICENSE).
 
 ## Third-party licenses
 
-All of these are loaded unmodified from jsDelivr: qpdf (Apache-2.0), pdf.js (Apache-2.0), jSquash codecs (Apache-2.0), image-q (MIT), libheif-js (LGPL-3.0), tesseract.js and its language data (Apache-2.0) and ONNX Runtime Web (MIT).
+All of these are loaded unmodified from jsDelivr: qpdf (Apache-2.0), pdf.js (Apache-2.0), jSquash codecs (Apache-2.0), image-q (MIT), libheif-js (LGPL-3.0), tesseract.js and its language data (Apache-2.0), ONNX Runtime Web (MIT) and zxing-wasm (MIT, built from zxing-cpp, Apache-2.0).
 
 The PaddleOCR models in `tools/extract-text/models/` (Apache-2.0, license file alongside them) are unchanged copies from the Sdcb.SimdPaddleOCR model packages. `models/SOURCES.md` lists where each file came from and its hash. The searchable PDF embeds the GlyphLessFont from Tesseract (Apache-2.0).
