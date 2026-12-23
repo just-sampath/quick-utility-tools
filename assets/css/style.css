@@ -2963,6 +2963,10 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   font-size: 0.88em;
 }
 
+.bs-result {
+  scroll-margin-top: calc(var(--header-h) + 14px);
+}
+
 .bs-notes {
   list-style: none;
   margin: 0;

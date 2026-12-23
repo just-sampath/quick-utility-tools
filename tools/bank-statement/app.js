@@ -131,7 +131,7 @@ function show() {
   link(csvBtn, buildCsv(statement), "csv");
   showAccount();
   result.hidden = false;
-  result.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  result.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 const current = () => statement.accounts[Number(accountSelect.value) || 0];
