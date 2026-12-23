@@ -40,17 +40,3 @@ export function repeatMark(mark, from, to) {
     y: share(mark.y, from.height - mark.h) * (to.height - fitted.h),
   };
 }
-
-export function parsePages(text, count) {
-  const found = new Set();
-  const parts = text.replace(/\s*[-–]\s*/g, "-").split(/[\s,;]+/).filter(Boolean);
-  for (const part of parts) {
-    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
-    if (!m) return null;
-    const a = Number(m[1]);
-    const b = m[2] === undefined ? a : Number(m[2]);
-    if (a < 1 || b < 1 || a > count || b > count) return null;
-    for (let i = Math.min(a, b); i <= Math.max(a, b); i++) found.add(i);
-  }
-  return found.size ? [...found].sort((x, y) => x - y) : null;
-}

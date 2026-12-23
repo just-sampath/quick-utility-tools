@@ -1,6 +1,5 @@
-importScripts("../../assets/js/qpdf.js");
+importScripts("../../assets/js/qpdf.js", "../../assets/js/pdf-json.js");
 
-const REF = /^\d+ \d+ R$/;
 const NAME = /^(?:n:)?\//;
 const HAS = {
   readOnly: 1,
@@ -21,19 +20,10 @@ const PRINT = 4;
 const MARKS = { 4: 0.846, l: 0.791, 8: 0.76, u: 0.788, n: 0.761, H: 0.816 };
 const DATE_HINT = /AF(?:Date|Time)_(?:Format|Keystroke)Ex\(\s*["']([^"']{2,40})["']\s*\)/;
 
-const PDF_DOC = new Map([..."˘ˇˆ˙˝˛˚˜"].map((ch, i) => [0x18 + i, ch]).concat([..."•†‡…—–ƒ⁄‹›−‰„“”‘’‚™ﬁﬂŁŒŠŸŽıłœšž"].map((ch, i) => [0x80 + i, ch]), [[0xa0, "€"]]));
-
-const isRef = (v) => typeof v === "string" && REF.test(v);
+const isRef = (v) => typeof v === "string" && PDF_REF.test(v);
 const isDict = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const num = (v, fallback = 0) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
 const fixed = (n) => String(Math.round(n * 1000) / 1000);
-
-function decodeText(raw) {
-  if (typeof raw !== "string") return "";
-  if (raw.startsWith("u:")) return raw.slice(2);
-  if (raw.startsWith("b:")) return raw.slice(2).replace(/../g, (h) => PDF_DOC.get(parseInt(h, 16)) || String.fromCharCode(parseInt(h, 16)));
-  return "";
-}
 
 function decodeName(raw) {
   return typeof raw === "string" && NAME.test(raw) ? raw.replace(NAME, "") : "";
@@ -51,14 +41,6 @@ function withPassword(password, args) {
 
 function readJson(q) {
   return JSON.parse(new TextDecoder().decode(q.FS.readFile("/job/o.json"))).qpdf;
-}
-
-function hasObjectStreams(bytes) {
-  const word = [47, 79, 98, 106, 83, 116, 109];
-  for (let at = bytes.indexOf(47); at >= 0; at = bytes.indexOf(47, at + 1)) {
-    if (word.every((code, i) => bytes[at + i] === code)) return true;
-  }
-  return false;
 }
 
 function openDoc(q, input, password) {
@@ -101,7 +83,7 @@ function openDoc(q, input, password) {
     });
     return items.filter((item) => isRef(item) && isDict(get(item)));
   };
-  const packing = hasObjectStreams(input) ? "generate" : "preserve";
+  const packing = pdfHasObjectStreams(input) ? "generate" : "preserve";
   const save = (extra = []) => {
     const update = {};
     for (const key of dirty) update[key === "trailer" ? key : "obj:" + key] = key === "trailer" ? objects.trailer : objects["obj:" + key];
@@ -146,7 +128,7 @@ function fontStyle(name) {
 }
 
 function readStyle(doc, da, resources) {
-  const words = decodeText(da).split(/\s+/).filter(Boolean);
+  const words = pdfText(da).split(/\s+/).filter(Boolean);
   let fontName = "";
   let size = 0;
   let color = [0, 0, 0];
@@ -170,14 +152,14 @@ function readStyle(doc, da, resources) {
 
 function scriptText(doc, action) {
   const js = doc.get(action)?.["/JS"];
-  return doc.isStream(js) ? "" : decodeText(doc.get(js));
+  return doc.isStream(js) ? "" : pdfText(doc.get(js));
 }
 
 function readForm(doc) {
   const root = doc.get(doc.rootRef) || {};
   const acro = doc.get(root["/AcroForm"]);
   const pages = readPages(doc);
-  const form = { root, acro, pages, fields: new Map(), widgets: new Map(), signed: false, scripts: false, calculated: 0, skipped: 0, xfa: Boolean(acro?.["/XFA"]) };
+  const form = { root, acro, pages, fields: new Map(), widgets: new Map(), signed: pdfIsSigned(doc.objects), scripts: false, calculated: 0, skipped: 0, xfa: Boolean(acro?.["/XFA"]) };
   if (!isDict(acro)) return form;
   const needAppearances = acro["/NeedAppearances"] === true;
   const acroRef = isRef(root["/AcroForm"]) ? root["/AcroForm"] : doc.rootRef;
@@ -223,7 +205,7 @@ function readForm(doc) {
       const flags = num(find("/Ff"));
       const has = (name) => (flags & HAS[name]) !== 0;
       const node = chain.find((at) => doc.get(doc.get(at)["/T"]) !== null) || ref;
-      const names = chain.map((at) => decodeText(doc.get(doc.get(at)["/T"]))).filter(Boolean).reverse();
+      const names = chain.map((at) => pdfText(doc.get(doc.get(at)["/T"]))).filter(Boolean).reverse();
       const info = { ref, node, page: pageIndex, type, flags: num(doc.get(widget["/F"])), field: null };
       form.widgets.set(ref, info);
       if (type === "Sig" && isDict(find("/V"))) form.signed = true;
@@ -251,7 +233,7 @@ function readForm(doc) {
       if (!field) {
         const named = (names.length > 2 ? names.slice(-1) : names).map((n) => n.replace(/\[\d+\]$/, "").replace(/_+/g, " ").trim()).join(" ");
         const optRaw = kind === "combo" || kind === "list" ? find("/Opt") : null;
-        const word = (v) => (NAME.test(v) ? decodeName(v) : decodeText(v));
+        const word = (v) => (NAME.test(v) ? decodeName(v) : pdfText(v));
         const options = (Array.isArray(optRaw) ? optRaw : []).map((o) => {
           const item = doc.get(o);
           const pair = Array.isArray(item) ? item.map((v) => word(doc.get(v))) : [word(item), word(item)];
@@ -264,7 +246,7 @@ function readForm(doc) {
         field = {
           key,
           kind,
-          label: decodeText(find("/TU")).trim() || named,
+          label: pdfText(find("/TU")).trim() || named,
           required: has("required"),
           locked,
           calculated,
@@ -316,7 +298,7 @@ function readForm(doc) {
         border: borderColor,
         borderWidth: borderColor ? num(doc.get(bs["/W"]), Array.isArray(oldBorder) ? num(oldBorder[2], 1) : 1) : 0,
         borderStyle: decodeName(doc.get(bs["/S"])) || "S",
-        mark: decodeText(doc.get(mk["/CA"])).slice(0, 1),
+        mark: pdfText(doc.get(mk["/CA"])).slice(0, 1),
         align: Math.min(2, Math.max(0, num(find("/Q") ?? acro["/Q"]))),
         style: readStyle(doc, find("/DA") ?? doc.get(acro["/DA"]), [find("/DR"), acro["/DR"]]),
       };

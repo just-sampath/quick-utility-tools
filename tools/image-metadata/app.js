@@ -1,6 +1,6 @@
 import { initTheme, formatBytes, downloadName } from "../../assets/js/common.js";
 import { createFileList } from "../../core/image/file-list.js";
-import { readMetadata, stripMetadata } from "./metadata.js";
+import { readMetadata, stripMetadata } from "../../assets/js/image-metadata.js";
 
 initTheme(document.querySelector(".theme-toggle"));
 
@@ -20,6 +20,7 @@ const REMOVED_NAMES = {
   text: "text chunks",
   time: "timestamp",
   other: "other data",
+  thumbnail: "thumbnail",
   trailing: "trailing data",
   icc: "color profile",
 };

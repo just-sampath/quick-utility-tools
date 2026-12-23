@@ -5,27 +5,12 @@ const CRC_TABLE = new Uint32Array(256).map((_, n) => {
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
   return c;
 });
+const HIDDEN = 2 | 32;
+const NEWLINE = Uint8Array.of(10);
 const PNG_SIG = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
-function pdfOk(code) {
-  return code === 0 || code === 3;
-}
-
-function pdfReadJson(q, path) {
-  const json = JSON.parse(new TextDecoder().decode(q.FS.readFile(path)));
-  q.FS.unlink(path);
-  return json;
-}
-
 function refOf(value) {
-  return typeof value === "string" && /^\d+ \d+ R$/.test(value) ? value : null;
-}
-
-function pdfResolve(objects, value) {
-  const ref = refOf(value);
-  if (!ref) return value;
-  const o = objects["obj:" + ref];
-  return o?.value ?? o?.stream?.dict ?? value;
+  return typeof value === "string" && PDF_REF.test(value) ? value : null;
 }
 
 function dictOf(objects, value) {
@@ -52,6 +37,28 @@ function latin1(text) {
   return out;
 }
 
+function wideForms(text) {
+  const units = Array.from({ length: text.length }, (_, i) => text.charCodeAt(i));
+  return [
+    Uint8Array.from([0xfe, 0xff, ...units.flatMap((n) => [n >> 8, n & 255])]),
+    Uint8Array.from([0xff, 0xfe, ...units.flatMap((n) => [n & 255, n >> 8])]),
+    Uint8Array.from([0xef, 0xbb, 0xbf, ...new TextEncoder().encode(text)]),
+  ];
+}
+
+function writtenForms(bytes) {
+  const escapes = { 8: "\\b", 9: "\\t", 10: "\\n", 12: "\\f", 13: "\\r", 40: "\\(", 41: "\\)", 92: "\\\\" };
+  const literal = [...bytes].map((c) => escapes[c] || ((c >= 32 && c < 127) || c >= 160 ? String.fromCharCode(c) : `\\${c.toString(8).padStart(3, "0")}`)).join("");
+  return [latin1(`<${[...bytes].map((c) => c.toString(16).padStart(2, "0")).join("")}>`), latin1(`(${literal})`)];
+}
+
+function includesBytes(bytes, find) {
+  for (let at = bytes.indexOf(find[0]); at >= 0; at = bytes.indexOf(find[0], at + 1)) {
+    if (find.every((c, i) => bytes[at + i] === c)) return true;
+  }
+  return false;
+}
+
 function hexBytes(hex) {
   if (!hex || hex.length % 2) return null;
   const out = new Uint8Array(hex.length / 2);
@@ -61,13 +68,6 @@ function hexBytes(hex) {
     out[i] = n;
   }
   return out;
-}
-
-function bytesFromJsonString(value) {
-  if (typeof value !== "string") return null;
-  if (value.startsWith("b:")) return hexBytes(value.slice(2));
-  if (value.startsWith("u:")) return latin1(value.slice(2));
-  return null;
 }
 
 function isSpace(c) {
@@ -178,8 +178,8 @@ function scanContent(bytes) {
       prevName = tok.value;
       continue;
     }
-    if (tok.kind === "word" && tok.value === "Do" && prevName) {
-      draws.push(prevName);
+    if (tok.kind === "word" && (tok.value === "Do" || tok.value === "scn" || tok.value === "SCN") && prevName) {
+      draws.push({ name: prevName, table: tok.value === "Do" ? "/XObject" : "/Pattern" });
       prevName = "";
       continue;
     }
@@ -246,7 +246,7 @@ function colorInfo(objects, cs) {
   if (cs[0] === "/Indexed") {
     const base = colorInfo(objects, lookupColorSpace(objects, null, cs[1]));
     if (!base || base.indexed) return null;
-    const hival = cs[2];
+    const hival = pdfResolve(objects, cs[2]);
     if (!Number.isInteger(hival) || hival < 0 || hival > 255) return null;
     return { channels: base.channels, indexed: { hival, lookup: cs[3] } };
   }
@@ -289,8 +289,10 @@ function describeImage(objects, dict, resources) {
   if (!mask.ok) return { skip: "other" };
   let palette = null;
   if (space.indexed) {
-    palette = refOf(space.indexed.lookup);
-    if (!palette && !bytesFromJsonString(space.indexed.lookup)) return { skip: "other" };
+    const lookup = pdfResolve(objects, space.indexed.lookup);
+    if (typeof lookup === "string") space.indexed.lookup = lookup;
+    else palette = refOf(space.indexed.lookup);
+    if (!palette && typeof lookup !== "string") return { skip: "other" };
   }
   return { kind: "samples", width, height, channels: space.channels, indexed: space.indexed, mask: mask.ref, palette };
 }
@@ -335,39 +337,56 @@ function streamRefs(objects, value) {
   return [];
 }
 
-function formRefs(objects, resources, into) {
-  const xobjects = dictOf(objects, resources?.["/XObject"]);
-  if (!xobjects) return;
-  for (const value of Object.values(xobjects)) {
+const drawsMore = (dict) => dict?.["/Subtype"] === "/Form" || dict?.["/PatternType"] === 1;
+
+function formRefs(objects, resources, into, found = []) {
+  const tables = ["/XObject", "/Pattern"].map((key) => dictOf(objects, resources?.[key]));
+  for (const value of [...found, ...tables.flatMap((table) => Object.values(table || {}))]) {
     const ref = refOf(value);
     if (!ref || into.has(ref)) continue;
     const dict = objects["obj:" + ref]?.stream?.dict;
-    if (dict?.["/Subtype"] !== "/Form") continue;
+    if (!drawsMore(dict)) continue;
     into.add(ref);
     formRefs(objects, dict["/Resources"] ? dictOf(objects, dict["/Resources"]) || {} : resources, into);
   }
 }
 
-function walkContent(bytes, resources, pageNum, stack, state) {
+function annotationLooks(objects, page) {
+  const annots = pdfResolve(objects, page["/Annots"]);
+  if (!Array.isArray(annots)) return [];
+  return annots.flatMap((item) => {
+    const annot = dictOf(objects, item);
+    if (!annot || (Number(annot["/F"]) || 0) & HIDDEN) return [];
+    const look = dictOf(objects, annot["/AP"])?.["/N"];
+    const ref = refOf(look);
+    if (ref && objects["obj:" + ref]?.stream) return [ref];
+    const state = refOf(dictOf(objects, look)?.[annot["/AS"]]);
+    return state ? [state] : [];
+  });
+}
+
+function walkForm(ref, resources, pageNum, walked, state) {
+  const dict = state.objects["obj:" + ref]?.stream?.dict;
+  const bytes = state.streams.get(ref);
+  if (!bytes || !drawsMore(dict)) return;
+  const own = dict["/Resources"] ? dictOf(state.objects, dict["/Resources"]) || {} : resources;
+  if (!walked.has(ref)) walked.set(ref, new Set());
+  if (walked.get(ref).has(own)) return;
+  walked.get(ref).add(own);
+  walkContent(bytes, own, pageNum, walked, state);
+}
+
+function walkContent(bytes, resources, pageNum, walked, state) {
   const scanned = scanContent(bytes);
   state.inline += scanned.inline;
-  const xobjects = dictOf(state.objects, resources?.["/XObject"]) || {};
-  for (const name of scanned.draws) {
-    const ref = refOf(xobjects[name]);
+  for (const { name, table } of scanned.draws) {
+    const ref = refOf(dictOf(state.objects, resources?.[table])?.[name]);
     if (!ref) continue;
     const dict = state.objects["obj:" + ref]?.stream?.dict;
-    if (!dict) continue;
-    if (dict["/Subtype"] === "/Form") {
-      if (stack.has(ref)) continue;
-      const formBytes = state.streams.get(ref);
-      if (!formBytes) continue;
-      const nested = dict["/Resources"] ? dictOf(state.objects, dict["/Resources"]) || {} : resources;
-      stack.add(ref);
-      walkContent(formBytes, nested, pageNum, stack, state);
-      stack.delete(ref);
+    if (dict?.["/Subtype"] !== "/Image") {
+      walkForm(ref, resources, pageNum, walked, state);
       continue;
     }
-    if (dict["/Subtype"] !== "/Image") continue;
     let item = state.images.get(ref);
     if (!item) {
       item = { ref, dict, resources, pages: [], order: state.order++ };
@@ -622,13 +641,24 @@ function jpegImage(item, bytes) {
   };
 }
 
-async function pngImage(item, data) {
+function paletteOf(q, pw, src, text, size) {
+  const plain = pdfStringBytes(text);
+  if (plain && plain.length >= size) return plain;
+  if (!text.startsWith("u:")) return null;
+  const forms = wideForms(text.slice(2)).filter((bytes) => bytes.length >= size);
+  if (!forms.length || !pdfOk(qpdfExec(q, [...pw, "--decrypt", "--object-streams=disable", "--stream-data=preserve", src, "/job/plain.pdf"]))) return null;
+  const file = q.FS.readFile("/job/plain.pdf");
+  q.FS.unlink("/job/plain.pdf");
+  return forms.find((bytes) => writtenForms(bytes).some((form) => includesBytes(file, form))) || null;
+}
+
+async function pngImage(item, data, readPalette) {
   const { width, height, channels, indexed, mask, palette } = item.info;
   const stored = samplesOf(data.get(item.ref), width, height, indexed ? 1 : channels);
   if (!stored) return null;
   let samples = stored;
   if (indexed) {
-    const pal = palette ? data.get(palette) : bytesFromJsonString(indexed.lookup);
+    const pal = palette ? data.get(palette) : readPalette(indexed.lookup, (indexed.hival + 1) * channels);
     if (!pal || pal.length < (indexed.hival + 1) * channels) return null;
     const expanded = new Uint8Array(stored.length * channels);
     for (let i = 0; i < stored.length; i++) {
@@ -671,17 +701,17 @@ async function pdfExtractImages(q, pw, src, progress) {
   const forms = new Set();
   for (const page of pages) {
     contentRefs.push(...streamRefs(objects, page["/Contents"]));
-    formRefs(objects, resourcesOf(objects, page), forms);
+    formRefs(objects, resourcesOf(objects, page), forms, annotationLooks(objects, page));
   }
   const streams = exportStreams(q, pw, src, [...contentRefs, ...forms], "generalized");
   if (!streams) return { ok: false, passwordProblem: qpdfPasswordProblem() };
   const state = { objects, streams, images: new Map(), inline: 0, order: 0 };
   pages.forEach((page, index) => {
     const resources = resourcesOf(objects, page);
-    for (const ref of streamRefs(objects, page["/Contents"])) {
-      const bytes = streams.get(ref);
-      if (bytes) walkContent(bytes, resources, index + 1, new Set(), state);
-    }
+    const contents = streamRefs(objects, page["/Contents"]).map((ref) => streams.get(ref)).filter(Boolean);
+    const walked = new Map();
+    walkContent(concat(contents.flatMap((bytes) => [bytes, NEWLINE])), resources, index + 1, walked, state);
+    for (const ref of annotationLooks(objects, page)) walkForm(ref, {}, index + 1, walked, state);
   });
   const skipped = { ccitt: 0, jbig2: 0, jpx: 0, inline: state.inline, other: 0 };
   const prepared = [];
@@ -715,7 +745,7 @@ async function pdfExtractImages(q, pw, src, progress) {
   for (let i = 0; i < prepared.length; i++) {
     progress?.(`Reading pictures… ${i + 1} of ${prepared.length}`);
     const item = prepared[i];
-    const built = item.info.kind === "jpeg" ? jpegImage(item, await peelJpeg(jpegData.get(item.ref), filtersOf(item.dict["/Filter"]))) : await pngImage(item, sampleData);
+    const built = item.info.kind === "jpeg" ? jpegImage(item, await peelJpeg(jpegData.get(item.ref), filtersOf(item.dict["/Filter"]))) : await pngImage(item, sampleData, (text, size) => paletteOf(q, pw, src, text, size));
     if (!built) skipped.other++;
     else images.push(built);
   }

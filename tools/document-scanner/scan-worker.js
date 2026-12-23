@@ -1,5 +1,5 @@
 import { decodeImage, sniffImage, capSize, encodeJpeg, encodePng, JobError, MAX_PIXELS } from "../../assets/js/codecs.js";
-import { flate } from "../images-to-pdf/pdf-writer.js";
+import { flate } from "../../assets/js/pdf-writer.js";
 import { detectCorners, estimateOutputSize, fullCorners, warpRgba, enhanceScan, rotatedDims, pack1Bit } from "./scan-engine.js";
 
 const PREVIEW_CACHE = 3;

@@ -1,6 +1,7 @@
 import { initTheme, formatBytes, downloadName } from "../../assets/js/common.js";
 import { createPdfFileTool } from "../../core/pdf/single-file.js";
 import { damaged } from "../../core/pdf/messages.js";
+import { MAX_PIXELS } from "../../assets/js/codecs.js";
 import { bindZipButton } from "../../assets/js/zip.js";
 
 initTheme(document.querySelector(".theme-toggle"));
@@ -19,7 +20,6 @@ const zipBtn = document.getElementById("zipBtn");
 const downloadBtn = document.getElementById("downloadBtn");
 const template = document.getElementById("pageTemplate");
 
-const MAX_PIXELS = 16777216;
 const SKIP_WORDS = [
   ["ccitt", "fax picture", "fax pictures"],
   ["jbig2", "JBIG2 picture", "JBIG2 pictures"],

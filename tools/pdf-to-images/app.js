@@ -1,7 +1,9 @@
 import { initTheme, formatBytes, downloadName } from "../../assets/js/common.js";
 import { createPdfFileTool } from "../../core/pdf/single-file.js";
 import { ENGINE_FAILED, damaged } from "../../core/pdf/messages.js";
+import { parsePageRanges, pagesIn } from "../../core/pdf/page-ranges.js";
 import { openPdf, drawPdfPage } from "../../assets/js/pdfjs.js";
+import { MAX_PIXELS } from "../../assets/js/codecs.js";
 import { bindZipButton } from "../../assets/js/zip.js";
 
 initTheme(document.querySelector(".theme-toggle"));
@@ -21,7 +23,6 @@ const zipBtn = document.getElementById("zipBtn");
 const downloadBtn = document.getElementById("downloadBtn");
 const template = document.getElementById("pageTemplate");
 
-const MAX_PIXELS = 16777216;
 const MAX_SIDE = 16384;
 const THUMB = 320;
 const TYPES = { jpeg: ["image/jpeg", "jpg"], png: ["image/png", "png"] };
@@ -113,24 +114,10 @@ async function load() {
   syncDpi();
 }
 
-function parseRanges(text, count) {
-  const pages = new Set();
-  const parts = text.split(",").map((s) => s.trim()).filter(Boolean);
-  if (!parts.length) return { error: "Enter the pages to convert, for example 1-3, 5." };
-  for (const part of parts) {
-    const m = /^(\d+)?\s*(?:(-)\s*(\d+)?)?$/.exec(part);
-    if (!m || (!m[1] && !m[3])) return { error: `"${part}" isn't a page or a range like 2-4.` };
-    const from = Number(m[1] || 1);
-    const to = m[2] ? Number(m[3] || count) : from;
-    if (from < 1 || to < 1 || from > count || to > count) return { error: `This PDF has ${count} ${count === 1 ? "page" : "pages"}. "${part}" is outside that.` };
-    for (let p = Math.min(from, to); p <= Math.max(from, to); p++) pages.add(p);
-  }
-  return { pages: [...pages].sort((a, b) => a - b) };
-}
-
 function selectedPages() {
   if (choice("pages") === "all") return { pages: Array.from({ length: doc.numPages }, (_, i) => i + 1) };
-  return parseRanges(rangeInput.value, doc.numPages);
+  const r = parsePageRanges(rangeInput.value, doc.numPages);
+  return r.error ? r : { pages: pagesIn(r.list) };
 }
 
 function syncPages() {
@@ -142,7 +129,7 @@ function syncPages() {
     pagesHint.textContent = total;
     return;
   }
-  const r = rangeInput.value.trim() ? parseRanges(rangeInput.value, doc.numPages) : null;
+  const r = rangeInput.value.trim() ? selectedPages() : null;
   pagesHint.textContent = r?.error || (r ? `${total} ${r.pages.length} selected.` : total);
 }
 

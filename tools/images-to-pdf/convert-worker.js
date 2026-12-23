@@ -1,5 +1,6 @@
 import { decodeImage, sniffImage, capSize, JobError, MAX_PIXELS } from "../../assets/js/codecs.js";
-import { createPdf, flate } from "./pdf-writer.js";
+import { stripMetadata } from "../../assets/js/image-metadata.js";
+import { createPdf, flate } from "../../assets/js/pdf-writer.js";
 
 const PX_TO_PT = 0.75;
 const PAGES = { a4: [595.28, 841.89], a3: [841.89, 1190.55], a5: [419.53, 595.28], letter: [612, 792], legal: [612, 1008] };
@@ -124,7 +125,8 @@ async function prepare(file, progress) {
       info.orientation === 1 &&
       (info.components === 1 || info.components === 3) &&
       info.width * info.height <= MAX_PIXELS;
-    if (direct) {
+    const clean = direct && stripMetadata(bytes, { keepOrientation: false });
+    if (clean && clean.ok) {
       return {
         width: info.width,
         height: info.height,
@@ -132,7 +134,7 @@ async function prepare(file, progress) {
         icc: info.icc ? await flate(info.icc) : null,
         components: info.components,
         filter: "DCTDecode",
-        data: bytes,
+        data: clean.bytes,
         alpha: null,
       };
     }

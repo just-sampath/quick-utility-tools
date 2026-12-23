@@ -30,7 +30,7 @@ Locks a PDF with a password using AES-256 encryption. The content is not re-rend
 Makes PDFs smaller while keeping text selectable and any password protection in place.
 
 - **Lossless** only rewrites the file structure (object streams, recompressed Flate data).
-- **Balanced** (quality 75, longest side 2000 px) and **Smallest** (quality 55, 1300 px) also recompress images and scale down larger JPEG images. **Custom** unlocks the same controls: image quality (1 to 100%) and a size limit, either a percentage of the original or a longest side in pixels. Editing any value switches to Custom, and images are never enlarged. Resolution (DPI), format and background aren't offered because PDF images have no fixed DPI until placed on a page, and the output stays a PDF. The images go out through qpdf's JSON interface, get resized in a worker with MozJPEG, and are written back with qpdf.
+- **Balanced** (quality 75, longest side 2000 px) and **Smallest** (quality 55, 1300 px) also recompress images and scale down larger ones. Pictures stored without quality loss are turned into JPEG when that makes them smaller, and only **Lossless** leaves them alone. **Custom** unlocks the same controls: image quality (1 to 100%) and a size limit, either a percentage of the original or a longest side in pixels. Editing any value switches to Custom, and images are never enlarged. Resolution (DPI), format and background aren't offered because PDF images have no fixed DPI until placed on a page, and the output stays a PDF. The images go out through qpdf's JSON interface, get resized in a worker with MozJPEG, and are written back with qpdf.
 - Uses the same qpdf engine as the password remover, plus MozJPEG when images need resizing.
 
 ### PDF to Exact Size
@@ -58,7 +58,7 @@ Saves PDF pages as JPG or PNG images.
 Saves the pictures stored in a PDF at their original quality. Pages are not redrawn. To get a picture of a whole page, including text and drawings, use PDF to Images.
 
 - A JPEG is copied byte for byte, including its color profile and metadata, even when Flate compression is wrapped around it. A picture stored as ordinary pixels (gray or RGB, including a palette) is saved as a PNG, without being resized. A transparent mask on that kind of picture is kept. A JPEG that also has transparent edges is still saved as the original JPEG, and the card says the edges aren't in the file.
-- The same picture used on several pages is one file, and the card lists those pages. A picture named in the file but never drawn is left out.
+- The same picture used on several pages is one file, and the card lists those pages. A picture named in the file but never drawn is left out. Pictures in stamps, form buttons and fill patterns are found too.
 - Fax, JBIG2, JPEG 2000 and pictures drawn inside the page content are counted and skipped. Color profiles are kept inside a JPG and are not copied into the PNG.
 - Password-protected PDFs ask for the password first. The saved pictures are not protected.
 - Uses the same qpdf engine as the other PDF tools, fetched from jsDelivr the first time you open a file.
@@ -81,8 +81,9 @@ Combines PDFs, splits one into several files, or extracts pages into a new PDF. 
 
 - **Merge** joins two or more PDFs in the order listed. The arrows reorder them.
 - **Split** cuts one PDF into a file per page, a file per N pages, or a file per page range (for example `1-3,4-6,7-z`). Several files are delivered as one ZIP.
-- **Extract** copies the pages you list (for example `1-3,5,8-z`, where `z` is the last page) into a new PDF. Ranges are checked against the page count first.
-- A PDF that needs a password to open asks for it in its own row. The output is not password protected.
+- **Extract** copies the pages you list (for example `1-3,5,8-z`, where `z` is the last page) into a new PDF. `3-` runs to the last page and `5-2` puts those pages in reverse order. Ranges are checked against the page count first.
+- A PDF that needs a password to open asks for it in its own row. The output is not password protected, and the page says so.
+- Bookmarks, attached files and the document title are not carried over. The page says that too, and says when the new files are larger than the original.
 - Uses the same qpdf engine as the other PDF tools (`--empty --pages`), fetched from jsDelivr the first time you run a job.
 
 ### PDF Form Filler
@@ -126,7 +127,7 @@ Puts a picture of your signature on the pages of a PDF. It isn't a certificate-b
 Shows and edits the title, author, subject, keywords, creator, producer and created/modified dates of a PDF, or strips all metadata.
 
 - **Save PDF** writes only the fields you changed into the Info dictionary. Clearing a field removes it. Non-ASCII text is stored as a proper PDF text string.
-- **Strip all metadata** removes the Info dictionary and the XMP metadata stream from the catalog. Saving alone leaves any XMP stream in place, and the page says when one is present.
+- **Strip all metadata** removes the Info dictionary and every XMP metadata stream, including those on pages and pictures. Fields saved after a strip go into the stripped copy, so the old details stay gone. Saving without stripping leaves any XMP stream in place, and the page says when one is present.
 - Uses the same qpdf engine as the other PDF tools. Password-protected PDFs ask for the password and keep it on the saved copy.
 
 ### PDF Safety Check
@@ -147,7 +148,7 @@ Combines images into one PDF, one image per page. No PDF library is loaded: the 
 - Takes JPG, PNG, WebP and HEIC, plus GIF, BMP and AVIF where the browser can open them. HEIC opens natively where the browser supports it (Safari) and through libheif elsewhere. The arrows set the page order.
 - **Page size** is each image's own size, A4, A3, A5, US Letter or US Legal. **Orientation** (for fixed page sizes) is Auto, which turns the page sideways for wide images, or always portrait or always landscape. The image is scaled to fit. **Margin** is none, small (¼ inch) or large (½ inch).
 - The list shows a small preview of each image, so the order is easy to check.
-- Baseline and progressive RGB or grayscale JPGs are embedded byte for byte, so their quality doesn't change. Other images, including JPGs that need rotating from their EXIF orientation, are drawn on a canvas and stored losslessly (Flate, with a soft mask for transparency). The PDF can then be larger than the originals, and the result says so.
+- Baseline and progressive RGB or grayscale JPGs are embedded without re-encoding, so their quality doesn't change. Their photo details (EXIF, GPS, comments) are cut out first. Other images, including JPGs that need rotating from their EXIF orientation, are drawn on a canvas and stored losslessly (Flate, with a soft mask for transparency). The PDF can then be larger than the originals, and the result says so.
 - Images larger than about 16.7 megapixels are scaled down and flagged.
 
 ### WhatsApp Chat to PDF
@@ -178,7 +179,7 @@ Shrinks JPG, PNG, WebP and HEIC images, plus AVIF where the browser can open it,
 - JPG uses MozJPEG, WebP uses libwebp, and PNG is color-reduced with [image-q](https://github.com/ibezkrovnyi/image-quantization) and then optimized with oxipng. The codecs come from [jSquash](https://github.com/jamsinclair/jSquash).
 - HEIC files open natively where the browser supports it (Safari). Elsewhere [libheif-js](https://github.com/catdad-experiments/libheif-js) decodes them.
 - Each codec downloads only when an image needs it (MozJPEG about 250 KB, WebP 280 KB, oxipng 165 KB, image-q 100 KB, libheif 2 MB).
-- Re-encoding strips photo metadata such as camera model and GPS location. If compressing would make an image bigger and you didn't ask to resize, convert or change the resolution of it, you get the original back.
+- Re-encoding strips photo metadata such as camera model and GPS location. If compressing would make an image bigger and you didn't ask to resize, convert or change the resolution of it, you get the original back without its photo metadata.
 
 ### Image to Exact Size
 
@@ -255,7 +256,7 @@ Flattens tilted photos of paper, removes uneven lighting and shadows, and cleans
 
 Shows what hidden data JPG, PNG and WebP images carry and removes it without re-encoding, so the pixels are never touched.
 
-- Lists EXIF (camera make and model, date taken, exposure, lens, orientation), GPS coordinates, XMP, IPTC, comments, PNG text chunks and timestamps, and color profiles.
+- Lists EXIF (camera make and model, date taken, exposure, lens, orientation), GPS coordinates, XMP, IPTC, comments, thumbnails in JPG headers, PNG text chunks and timestamps, and color profiles.
 - Removal cuts the metadata segments or chunks out of the file and copies the image data byte for byte. PNG and WebP keep only known image chunks, so unrecognised chunks (such as C2PA content credentials) are removed too, and so is any data appended after the end of the image. Files with nothing to remove come back unchanged.
 - **Keep orientation** (on by default) leaves a minimal EXIF block with only the orientation tag, so rotated photos still display upright. **Remove color profile** is off by default.
 - The Image Size Reducer already drops metadata as a side effect of re-encoding. This tool is the lossless option, and it lets you inspect first.
@@ -307,14 +308,19 @@ index.html                     home page with the tool cards
 LICENSE                        MIT License for the code in this repository
 assets/css/style.css           shared styles and theme tokens
 assets/js/common.js            theme toggle, worker job runner, file and status helpers
+assets/js/home.js              home page filter and search
 assets/js/qpdf.js              shared qpdf-wasm loader for PDF workers
 assets/js/pdf-images.js        PDF image finder and resizer shared by the PDF Size Reducer and PDF to Exact Size workers
 assets/js/pdf-extract-images.js PDF picture finder for the PDF Image Extractor: original JPEGs and lossless PNGs
+assets/js/pdf-json.js          readers for qpdf's JSON: text, references and signed files, shared by the PDF workers
+assets/js/pdf-writer.js        small PDF writer shared by the tools that build PDFs from pictures or text
+assets/js/image-metadata.js    reader and remover for details hidden in JPG, PNG and WebP files
+assets/js/jpeg-dpi.js          writes a print resolution (DPI) into a JPG
 assets/js/codecs.js            on-demand image codecs (MozJPEG, WebP, oxipng, image-q, libheif), format sniffing and decode helpers
 assets/js/pdfjs.js             pdf.js loader for pages that draw PDF pages
 assets/js/target-size.js       target size field with KB/MB switch and quick picks
 assets/js/zip.js               small ZIP writer, CRC32 and the "Download all as ZIP" button
-core/pdf/                      page logic shared by the PDF tools: one-file flow, PDF checks, messages
+core/pdf/                      page logic shared by the PDF tools: one-file flow, PDF checks, page lists, messages
 core/image/                    page logic shared by the image tools: file list and batch, format checks, messages
 tools/pdf-password-remover/    tool page, UI script and decrypt worker
 tools/pdf-password-adder/      tool page, UI script and encrypt worker
@@ -329,7 +335,7 @@ tools/pdf-page-organizer/      tool page, UI script and organize worker
 tools/pdf-sign/                tool page, UI script, signing worker, and ink, paper removal and placement helpers
 tools/pdf-metadata-editor/     tool page, UI script and metadata worker
 tools/pdf-safety-check/        tool page, UI script and safety check worker
-tools/images-to-pdf/           tool page, UI script, convert worker and small PDF writer
+tools/images-to-pdf/           tool page, UI script and convert worker
 tools/whatsapp-chat-pdf/       tool page, UI script, chat worker, export parser, ZIP reader, text shapes and PDF layout
 tools/image-size-reducer/      tool page, UI script and compress worker
 tools/image-target-size/       tool page, UI script and target size worker
@@ -338,11 +344,12 @@ tools/passport-photo-sheet/    tool page, UI script, size list, framing, sheet l
 tools/image-crop-rotate/       tool page and UI script (canvas only, no worker)
 tools/exam-photo/              tool page, UI script, form presets, frame geometry, JPG size and check helpers, HEIC worker
 tools/document-scanner/        tool page, UI script, scan worker, geometry/cleanup engine and PDF builder
-tools/image-metadata/          tool page, UI script and metadata parser (no worker)
+tools/image-metadata/          tool page and UI script (no worker)
 tools/extract-text/            tool page, UI script, OCR loader, Tesseract, photo mode and PDF text layer workers
 tools/extract-text/models/     PaddleOCR detection and recognition models (ONNX) used by photo mode
 tools/qr-code/                 tool page, UI script, QR encoder, content checks and reader worker
 tests/check.mjs                dependency-free checks (node tests/check.mjs)
+tests/bank-statements.mjs      made-up bank statements for the checks
 tests/fixtures/                small JPG, PNG and WebP files carrying EXIF and GPS data
 ```
 

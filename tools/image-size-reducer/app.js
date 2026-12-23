@@ -102,7 +102,6 @@ function isLocked() {
 
 function setLocked(on) {
   lockBtn.setAttribute("aria-pressed", String(on));
-  // SVG elements have no hidden property, so set the attribute itself.
   lockBtn.querySelector(".icon-locked").toggleAttribute("hidden", !on);
   lockBtn.querySelector(".icon-unlocked").toggleAttribute("hidden", on);
 }
@@ -282,9 +281,10 @@ function finishItem(item, r) {
     return;
   }
   const blob = new Blob([r.bytes], { type: r.type });
-  list.setOutput(item, blob, r.kept ? item.file.name : downloadName(item.file.name, "_compressed", r.ext), { capped: r.capped });
+  list.setOutput(item, blob, r.kept && !r.cleaned ? item.file.name : downloadName(item.file.name, "_compressed", r.ext), { capped: r.capped });
   const notes = [`${formatBytes(item.file.size)} → ${formatBytes(blob.size)}`, `${r.width}×${r.height}`];
   if (item.animated && !r.kept) notes.push(ANIM_NOTE);
+  if (r.cleaned) notes.push("photo metadata removed");
   if (r.dpiSkipped) notes.push("WebP can't store a resolution");
   list.setStatus(item, notes.join(" · "));
   if (r.capped) list.setFlag(item, `Scaled down to ${r.width}×${r.height} (${CAP_LIMIT}). The result is smaller than the size you asked for.`);

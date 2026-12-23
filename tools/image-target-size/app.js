@@ -1,4 +1,4 @@
-import { initTheme, formatBytes, downloadName } from "../../assets/js/common.js";
+import { initTheme, formatDecimalBytes, downloadName } from "../../assets/js/common.js";
 import { bindTargetSize } from "../../assets/js/target-size.js";
 import { createFileList } from "../../core/image/file-list.js";
 import { sniffImages } from "../../core/image/files.js";
@@ -29,6 +29,7 @@ const list = createFileList({
   label: (items) => (items.length > 1 ? `Fit ${items.length} images to size` : "Fit image to size"),
   zipName: "resized-images.zip",
   worker: "./target-worker.js",
+  formatSize: formatDecimalBytes,
   needsCanvas: true,
   prepare: sniffImages,
   idleText,
@@ -66,7 +67,7 @@ function syncResize() {
 }
 
 function idleText(item) {
-  return item.animated ? `${formatBytes(item.file.size)} · ${ANIM_NOTE}` : formatBytes(item.file.size);
+  return item.animated ? `${formatDecimalBytes(item.file.size)} · ${ANIM_NOTE}` : formatDecimalBytes(item.file.size);
 }
 
 function finishItem(item, r) {
@@ -78,18 +79,18 @@ function finishItem(item, r) {
   const name = r.kept ? item.file.name : downloadName(item.file.name, "_" + statTarget.textContent.replace(/\s+/g, "").replace(".", "-"), r.ext);
   list.setOutput(item, blob, name, { met: r.met, capped: r.capped });
   if (r.kept) {
-    list.setStatus(item, `${formatBytes(blob.size)} · already under the target, kept as it is`);
+    list.setStatus(item, `${formatDecimalBytes(blob.size)} · already under the target, kept as it is`);
     list.setSaving(item, "Already fits", true);
     return;
   }
-  const notes = [`${formatBytes(item.file.size)} → ${formatBytes(blob.size)}`, `${r.width}×${r.height}`, `${r.quality}% quality`];
+  const notes = [`${formatDecimalBytes(item.file.size)} → ${formatDecimalBytes(blob.size)}`, `${r.width}×${r.height}`, `${r.quality}% quality`];
   if (item.animated) notes.push(ANIM_NOTE);
   list.setStatus(item, notes.join(" · "));
   list.setSaving(item, r.met ? "Fits" : "Over target", !r.met);
   if (!r.met) {
     list.setFlag(item, resizeCheck.checked
-      ? `The smallest this image can get is ${formatBytes(blob.size)}, still over ${statTarget.textContent}.`
-      : `The smallest this image can get at ${r.capped ? `${r.width}×${r.height} (${CAP_LIMIT})` : "its full size"} is ${formatBytes(blob.size)}, still over ${statTarget.textContent}. Turn on smaller dimensions to go further.`);
+      ? `The smallest this image can get is ${formatDecimalBytes(blob.size)}, still over ${statTarget.textContent}.`
+      : `The smallest this image can get at ${r.capped ? `${r.width}×${r.height} (${CAP_LIMIT})` : "its full size"} is ${formatDecimalBytes(blob.size)}, still over ${statTarget.textContent}. Turn on smaller dimensions to go further.`);
   } else if (r.capped) {
     list.setFlag(item, `Scaled down to ${r.width}×${r.height} (${CAP_LIMIT}).`);
   }

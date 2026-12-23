@@ -7,8 +7,6 @@ self.onmessage = async (e) => {
     const q = await loadQpdf();
     qpdfClearJob(q);
     q.FS.writeFile("/job/in.pdf", input);
-    // Exit code 2 with nothing on stderr means the file is readable and not encrypted.
-    // A damaged file also exits 2, but with an error message, so it goes on to the normal path.
     const probe = qpdfExec(q, ["--requires-password", "/job/in.pdf"]);
     const plain = probe === 2 && !qpdfStderr.trim();
     qpdfClearJob(q);

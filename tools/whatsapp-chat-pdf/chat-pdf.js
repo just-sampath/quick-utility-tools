@@ -1,4 +1,4 @@
-import { flate } from "../images-to-pdf/pdf-writer.js";
+import { flate } from "../../assets/js/pdf-writer.js";
 import { clusters, latinCode, trace } from "./glyphs.js";
 import { dayOf } from "./chat-parser.js";
 
@@ -340,6 +340,15 @@ function peopleLine(names) {
   return `${names.slice(0, 5).join(", ")} and ${names.length - 5} others`;
 }
 
+function shorten(text, length) {
+  let out = "";
+  for (const { text: piece } of clusters(text)) {
+    if (out && out.length + piece.length > length) break;
+    out += piece;
+  }
+  return `${out.trimEnd()}…`;
+}
+
 export async function buildChatPdf({ title, messages, order, settings, drawer, loadPhoto, hasFile = () => true, onProgress = () => {}, now = new Date() }) {
   const [pageW, pageH] = PAGES[settings.page] || PAGES.a4;
   const left = MARGIN + GUTTER;
@@ -365,7 +374,7 @@ export async function buildChatPdf({ title, messages, order, settings, drawer, l
   };
   const oneLine = (text, size, width, bold) => {
     const [line, ...more] = wrap(text, size, width, bold);
-    return more.length ? wrap(text.slice(0, Math.max(8, Math.floor(text.length / (more.length + 1)) - 4)) + "…", size, width, bold)[0] : line;
+    return more.length ? wrap(shorten(text, Math.max(8, Math.floor(text.length / (more.length + 1)) - 4)), size, width, bold)[0] : line;
   };
 
   async function closePage() {

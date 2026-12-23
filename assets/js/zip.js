@@ -90,8 +90,8 @@ function uniqueNames(files) {
   const used = new Set();
   return files.map(({ name, blob }) => {
     let unique = name;
-    for (let k = 1; used.has(unique); k++) unique = name.replace(/(\.[^.]+)?$/, ` (${k})$1`);
-    used.add(unique);
+    for (let k = 1; used.has(unique.toLowerCase()); k++) unique = name.replace(/(\.[^.]+)?$/, ` (${k})$1`);
+    used.add(unique.toLowerCase());
     return { name: unique, blob };
   });
 }

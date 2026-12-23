@@ -119,6 +119,70 @@ await section("Pages", () => {
   }
 });
 
+await section("Home page and tool lists", () => {
+  const home = read("index.html");
+  const readme = read("README.md");
+  const agents = read("AGENTS.md");
+  const tools = fs.readdirSync(path.join(ROOT, "tools")).sort();
+  const same = (a, b) => [...a].sort().join() === [...b].sort().join();
+  const names = (text) => [...text.matchAll(/`([a-z-]+)`/g)].map((m) => m[1]).filter((name) => tools.includes(name));
+  const groups = [...home.matchAll(/<section class="tool-group"[\s\S]*?<\/section>/g)].map(([html]) => ({
+    title: /class="group-title">([^<]+?) </.exec(html)[1],
+    count: Number(/section-count">(\d+)</.exec(html)[1]),
+    cards: [...html.matchAll(/<a class="tool-link" href="\.\/tools\/([^/]+)\/index\.html" data-category="(\w+)"[\s\S]*?tool-link-name">([^<]+)/g)].map((m) => ({ tool: m[1], category: m[2], name: m[3].trim().replace("&amp;", "and") })),
+  }));
+  const cards = groups.flatMap((g) => g.cards);
+  check("every tool has one card on the home page", same(cards.map((c) => c.tool), tools), tools.filter((t) => cards.filter((c) => c.tool === t).length !== 1).join());
+  for (const g of groups) check(`the ${g.title} count is right before scripts run`, g.count === g.cards.length, `${g.count} written, ${g.cards.length} cards`);
+  for (const filter of ["all", "pdf", "image"]) {
+    const written = Number(new RegExp(`data-filter="${filter}"[\\s\\S]*?pill-count">(\\d+)<`).exec(home)[1]);
+    const real = cards.filter((c) => filter === "all" || c.category === filter).length;
+    check(`the ${filter} filter count is right before scripts run`, written === real, `${written} written, ${real} cards`);
+  }
+  const [pdfPart, imagePart] = readme.slice(readme.indexOf("## PDF tools"), readme.indexOf("## Run locally")).split("## Image tools").map((part) => [...part.matchAll(/^### (.+)$/gm)].map((m) => m[1]));
+  const order = [...pdfPart, ...imagePart];
+  check("every card has its README section", same(cards.map((c) => c.name), order), cards.map((c) => c.name).filter((n) => !order.includes(n)).join());
+  check("cards and README agree on PDF and image tools", cards.every((c) => (c.category === "pdf" ? pdfPart : imagePart).includes(c.name)), cards.filter((c) => !(c.category === "pdf" ? pdfPart : imagePart).includes(c.name)).map((c) => c.name).join());
+  for (const g of groups) {
+    const at = g.cards.map((c) => order.indexOf(c.name));
+    check(`the ${g.title} cards follow the README order`, at.every((n, i) => !i || n > at[i - 1]), g.cards.map((c) => c.name).join(", "));
+  }
+  const shared = [...walk("assets/js", ".js"), ...walk("tests", ".mjs")].map((f) => f.split(path.sep).join("/"));
+  const missing = [...tools.map((t) => `tools/${t}/`), ...shared].filter((p) => !new RegExp(`^${p.replace(/[.]/g, "\\.")} `, "m").test(readme));
+  check("the README layout lists every tool and shared script", !missing.length, missing.join());
+  const inAgents = [...walk("assets/js", ".js"), ...walk("core", ".js")].map((f) => f.split(path.sep).join("/")).filter((f) => !new RegExp(`^${f.replace(/[.]/g, "\\.")} `, "m").test(agents));
+  check("AGENTS.md lists every shared script", !inAgents.length, inAgents.join());
+  const line = (start) => agents.split("\n").find((l) => l.trimStart().startsWith(start)) || "";
+  const runsOn = names(line("- What each tool runs on."));
+  check("AGENTS.md says what every tool runs on", tools.every((t) => runsOn.includes(t)), tools.filter((t) => !runsOn.includes(t)).join());
+  const importers = (file) => tools.filter((t) => staticImports(path.join("tools", t, "app.js")).has(path.normalize(file)));
+  for (const [what, text, file] of [
+    ["createPdfFileTool", line("- `createPdfFileTool("), "core/pdf/single-file.js"],
+    ["createFileList", line("- `createFileList("), "core/image/file-list.js"],
+    ["pdf.js", line("- pdf.js (`pdfjs-dist`").split("through `assets")[0], "assets/js/pdfjs.js"],
+  ]) {
+    const listed = new Set(names(what === "pdf.js" ? text : text.split("It owns")[0]));
+    const real = importers(file);
+    check(`AGENTS.md lists the tools that use ${what}`, same(listed, real), `missing ${real.filter((t) => !listed.has(t)).join() || "none"}; extra ${[...listed].filter((t) => !real.includes(t)).join() || "none"}`);
+  }
+});
+
+await section("Shared styles and page leftovers", () => {
+  const css = read("assets/css/style.css");
+  const body = css.slice(css.indexOf("\n* {"));
+  const raw = [...body.matchAll(/^.*(?:#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\().*$/gim)].map((m) => m[0].trim());
+  check("colors come only from the custom properties at the top", css.includes("\n* {") && !raw.length, raw.join(" | "));
+  const known = new Set([...css.matchAll(/^\s*(--[\w-]+):/gm)].map((m) => m[1]));
+  const unknown = [...css.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]).filter((name) => !known.has(name) && !scripts.some((f) => read(f).includes(name)));
+  check("every custom property in use is defined", !unknown.length, [...new Set(unknown)].join());
+  for (const rel of pages.slice(1)) {
+    const html = read(rel);
+    const js = [...localImports(path.join(path.dirname(rel), "app.js"), new Set())].map(read).join("\n");
+    const unused = [...html.matchAll(/<template id="([^"]+)"/g)].map((m) => m[1]).filter((id) => !js.includes(`"${id}"`));
+    check(`${rel} has no unused templates`, !unused.length, unused.join());
+  }
+});
+
 await section("CDN pins", () => {
   for (const rel of scripts) {
     for (const m of read(rel).matchAll(/cdn\.jsdelivr\.net\/npm\/((?:@[^/@"]+\/)?[^/@"]+)(@[^/"]*)?/g)) {
@@ -181,7 +245,8 @@ await section("Crop drag keeps the chosen ratio", () => {
 
 await section("Exam Photo and Signature", async () => {
   const { PRESETS, presetFor, byteLimits, RULES_READ } = await importModule("tools/exam-photo/presets.js");
-  const { readJpeg, setDpi, addFiller, fitRange, checkFile } = await importModule("tools/exam-photo/jpeg.js");
+  const { readJpeg, addFiller, fitRange, checkFile } = await importModule("tools/exam-photo/jpeg.js");
+  const { setJpegDpi } = await importModule("assets/js/jpeg-dpi.js");
   const { place, zoomAt, coverScale, wholeScale, zoomRange, hasWhiteEdges, sliderToScale, scaleToSlider } = await importModule("tools/exam-photo/frame.js");
 
   const numbers = Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, [p.width, p.height, p.minKB, p.maxKB].join()]));
@@ -202,8 +267,8 @@ await section("Exam Photo and Signature", async () => {
   const info = readJpeg(small);
   check("reads a JPG's pixel size", info.ok && info.width === 140 && info.height === 60 && info.dpi === 0);
   check("a cut-off JPG fails the check", !readJpeg(small.subarray(0, 2000)).ok);
-  check("DPI is written into the JFIF header without changing the size", readJpeg(setDpi(small, 200)).dpi === 200 && setDpi(small, 200).length === small.length);
-  check("DPI is added when there is no JFIF header", readJpeg(setDpi(jpeg(100, 140, 60, false), 300)).dpi === 300);
+  check("DPI is written into the JFIF header without changing the size", readJpeg(setJpegDpi(small, 200)).dpi === 200 && setJpegDpi(small, 200).length === small.length);
+  check("DPI is added when there is no JFIF header", readJpeg(setJpegDpi(jpeg(100, 140, 60, false), 300)).dpi === 300);
   let filled = "";
   for (const target of [small.length + 1, small.length + 5, 10752, small.length + 65535, small.length + 65537, small.length + 65539, 200000]) {
     const out = addFiller(small, target);
@@ -264,7 +329,6 @@ await section("Exam Photo and Signature", async () => {
 
   const document = fakePage(read("tools/exam-photo/index.html"));
   const $ = (id) => document.getElementById(id);
-  Object.getPrototypeOf($("msg")).removeAttribute ??= function (name) { delete this.attrs[name]; };
   let weight = 40;
   const make = document.createElement;
   document.createElement = (tag) => {
@@ -344,15 +408,10 @@ await section("Exam Photo and Signature", async () => {
   }
 });
 
-await section("Settings lock while a tool works", () => {
-  for (const [tool, el] of [["images-to-pdf", "options"], ["pdf-size-reducer", "options"], ["pdf-target-size", "options"], ["pdf-password-adder", "form"], ["pdf-metadata-editor", "metaWrap"]]) {
-    check(`${tool} locks its settings while it works`, read(`tools/${tool}/app.js`).includes(`${el}.inert = on;`));
-  }
-});
-
 await section("Passport photo sheet", async () => {
   const { PHOTO_SIZES, CUSTOM_LIMITS, headGuide } = await importModule("tools/passport-photo-sheet/sizes.js");
-  const { PAPERS, planSheet, sheetCells, cutLines, pixelSheet, mmToPx, setJpegDpi, buildSheetPdf } = await importModule("tools/passport-photo-sheet/sheet.js");
+  const { PAPERS, planSheet, sheetCells, cutLines, pixelSheet, mmToPx, buildSheetPdf } = await importModule("tools/passport-photo-sheet/sheet.js");
+  const { setJpegDpi } = await importModule("assets/js/jpeg-dpi.js");
   const { fitView, moveView, zoomView, pxPerMm, MAX_ZOOM } = await importModule("tools/passport-photo-sheet/framing.js");
   const size = (id) => PHOTO_SIZES.find((s) => s.id === id);
   const near = (a, b, tolerance = 0.001) => Math.abs(a - b) <= tolerance;
@@ -394,7 +453,7 @@ await section("Passport photo sheet", async () => {
   check("35 mm is 413 px at 300 DPI", mmToPx(35) === 413);
 
   const { sniffImage } = await importModule("assets/js/codecs.js");
-  const { readMetadata } = await importModule("tools/image-metadata/metadata.js");
+  const { readMetadata } = await importModule("assets/js/image-metadata.js");
   const plain = setJpegDpi(fixture("exif.jpg"), 300);
   check("JPG says 300 DPI", sniffImage(plain).dpi === 300);
   check("JPG drops the old Exif block", !readMetadata(plain).groups.some((g) => g.id === "exif" || g.id === "gps"));
@@ -935,7 +994,7 @@ await section("QR code reader", async () => {
 });
 
 await section("Image metadata", async () => {
-  const { readMetadata, stripMetadata } = await importModule("tools/image-metadata/metadata.js");
+  const { readMetadata, stripMetadata } = await importModule("assets/js/image-metadata.js");
   for (const name of ["exif.jpg", "exif.png", "exif.webp"]) {
     const bytes = fixture(name);
     const meta = readMetadata(bytes);
@@ -1159,7 +1218,7 @@ function dumpPdf(q, bytes) {
 }
 
 async function samplePdf(filter = "/DCTDecode") {
-  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const { createPdf } = await importModule("assets/js/pdf-writer.js");
   const pdf = createPdf();
   const catalogId = pdf.reserve();
   const pagesId = pdf.reserve();
@@ -1183,7 +1242,7 @@ async function samplePdf(filter = "/DCTDecode") {
 }
 
 async function longPdf(count) {
-  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const { createPdf } = await importModule("assets/js/pdf-writer.js");
   const pdf = createPdf();
   const catalogId = pdf.reserve();
   const pagesId = pdf.reserve();
@@ -1203,7 +1262,7 @@ async function longPdf(count) {
 }
 
 async function formPdf({ page = "", acro = "", extra = null, bare = false } = {}) {
-  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const { createPdf } = await importModule("assets/js/pdf-writer.js");
   const pdf = createPdf();
   const ids = Object.fromEntries(["catalog", "pages", "page", "content", "font", "acro", "info", "on", "off", "name", "code", "notes", "agree", "bare", "group", "red", "blue", "state", "langs", "total", "fixed", "locked"].map((k) => [k, pdf.reserve()]));
   const text = (s) => new TextEncoder().encode(s);
@@ -1286,7 +1345,7 @@ function formFacts(q, bytes) {
 }
 
 async function activePdf() {
-  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const { createPdf } = await importModule("assets/js/pdf-writer.js");
   const pdf = createPdf();
   const [catalogId, pagesId, pageId, contentId, openId, scriptId, fileId, specId, linkId, fieldId, infoId] = Array.from({ length: 11 }, () => pdf.reserve());
   pdf.object(contentId, "", new TextEncoder().encode("q 0 0 1 rg 50 50 100 100 re f Q"));
@@ -1474,7 +1533,7 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
 
   const { stampMatrix } = await importModule("tools/pdf-sign/placement.js");
   const signPdf = await (async () => {
-    const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+    const { createPdf } = await importModule("assets/js/pdf-writer.js");
     const pdf = createPdf();
     const [cat, tree, info, font, field, look, link, seal, sealField] = Array.from({ length: 9 }, () => pdf.reserve());
     const kids = [];
@@ -1650,7 +1709,7 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   check("exact size treats a damaged file as damaged", !r.ok && !r.needsPassword && !r.wrongPassword && !r.fatal, JSON.stringify(r));
 
   const { crc32: pngCrc } = await importModule("assets/js/zip.js");
-  const { createPdf, flate } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const { createPdf, flate } = await importModule("assets/js/pdf-writer.js");
   const sameBytes = (a, b) => Buffer.from(a).equals(Buffer.from(b));
   const jpeg = fixture("exif.jpg");
   function pngPixels(png) {
@@ -1838,7 +1897,7 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   r = await mergeSplit.run({ op: "build", files: [{ file: new Blob([long]), password: "" }], outputs: many });
   check("260 separate page ranges in one job", r.ok && r.results.length === 260 && r.results.every(isPdf), r.ok ? String(r.results.length) : JSON.stringify(r));
 
-  const { readMetadata, stripMetadata } = await importModule("tools/image-metadata/metadata.js");
+  const { readMetadata, stripMetadata } = await importModule("assets/js/image-metadata.js");
   const bare = stripMetadata(fixture("exif.jpg"), { keepOrientation: false }).bytes;
   check("fixture JPEG has no orientation left", readMetadata(bare).orientation === 1);
   const withProfile = (space) => {
@@ -2217,7 +2276,7 @@ await section("Extract Text", async () => {
     };
     check("the page keeps its own pictures", imageOf(out) === imageOf(scanPdf));
   }
-  const { createPdf } = await importModule("tools/images-to-pdf/pdf-writer.js");
+  const { createPdf } = await importModule("assets/js/pdf-writer.js");
   const boxed = createPdf();
   const [cat, kids, info, content, pageId] = [boxed.reserve(), boxed.reserve(), boxed.reserve(), boxed.reserve(), boxed.reserve()];
   const oldLayer = boxed.reserve();
@@ -2251,7 +2310,7 @@ await section("Extract Text", async () => {
 });
 
 await section("Sign PDF", async () => {
-  const { stampMatrix, keepOnPage, resizeMark, firstMark, repeatMark, parsePages } = await importModule("tools/pdf-sign/placement.js");
+  const { stampMatrix, keepOnPage, resizeMark, firstMark, repeatMark } = await importModule("tools/pdf-sign/placement.js");
   const page = { width: 600, height: 800 };
   const near = (a, b) => Math.abs(a - b) < 1e-6;
   const inside = (m, p) => m.x >= -1e-6 && m.y >= -1e-6 && m.x + m.w <= p.width + 1e-6 && m.y + m.h <= p.height + 1e-6;
@@ -2266,8 +2325,6 @@ await section("Sign PDF", async () => {
   const copy = repeatMark({ x: 400, y: 750, w: 200, h: 50 }, page, { width: 842, height: 595 });
   check("a copy on another page size keeps its size and corner", copy.w === 200 && near(copy.x + copy.w, 842) && near(copy.y + copy.h, 595));
   check("a copy is shrunk to fit a tiny page", inside(repeatMark({ x: 10, y: 10, w: 300, h: 200 }, page, { width: 100, height: 100 }), { width: 100, height: 100 }));
-  check("page lists accept ranges, spaces and repeats", parsePages("3 - 5, 1 4;5-4", 6)?.join() === "1,3,4,5");
-  check("page lists refuse pages that don't exist and other text", ["0", "2-9", "a", "", "1-", "-2"].every((text) => parsePages(text, 6) === null));
 
   const { strokePieces, inkBox, inkOps } = await importModule("tools/pdf-sign/ink.js");
   const points = Array.from({ length: 30 }, (_, i) => ({ x: 100 + i * 20, y: 200 + 60 * Math.sin(i / 3), t: i * 12, pressure: 0 }));
@@ -2696,7 +2753,7 @@ function fakePage(html) {
   const VOID = new Set(["input", "link", "meta", "img", "br", "path"]);
   const matches = (el, part) => {
     const [, tag, rest] = part.match(/^([a-z0-9]*)(.*)$/i);
-    if (tag && el.tag !== tag) return false;
+    if ((tag && el.tag !== tag) || (rest.endsWith(":checked") && !el.checked)) return false;
     return [...rest.matchAll(/\.([\w-]+)|\[([\w-]+)(?:="([^"]*)")?\]/g)].every(([, cls, name, value]) =>
       cls ? el.className.split(" ").includes(cls) : name in el.attrs && (value === undefined || el.attrs[name] === value),
     );
@@ -2719,6 +2776,8 @@ function fakePage(html) {
     set innerHTML(v) { this.text = ""; this.children = []; build(this, v); }
     get lastElementChild() { return this.children.at(-1); }
     get clientWidth() { return 700; }
+    get valueAsNumber() { return this.value === "" ? NaN : Number(this.value); }
+    get validity() { return { valid: true }; }
     append(...items) {
       for (const item of items) {
         const el = item instanceof FakeElement ? item : Object.assign(new FakeElement("#text"), { text: String(item) });
@@ -2730,6 +2789,19 @@ function fakePage(html) {
     setAttribute(name, value) { this.attrs[name] = String(value); }
     getAttribute(name) { return this.attrs[name] ?? null; }
     toggleAttribute(name, on) { if (on) this.attrs[name] = ""; else delete this.attrs[name]; }
+    removeAttribute(name) { delete this.attrs[name]; }
+    get firstElementChild() { return this.children[0] || null; }
+    get content() { return this.attrs.content ?? { firstElementChild: this.firstElementChild }; }
+    set content(v) { this.attrs.content = v; }
+    contains(el) { return el === this || this.all().includes(el); }
+    remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((c) => c !== this); }
+    after(el) { const list = this.parentElement.children; el.parentElement = this.parentElement; list.splice(list.indexOf(this) + 1, 0, el); }
+    cloneNode() {
+      const copy = Object.assign(new FakeElement(this.tag, { ...this.attrs }), { text: this.text, hidden: this.hidden });
+      copy.append(...this.children.map((c) => c.cloneNode()));
+      return copy;
+    }
+    select() {}
     all() { return this.children.flatMap((c) => [c, ...c.all()]); }
     querySelectorAll(selector) {
       const parts = selector.split(" ");
@@ -2881,6 +2953,607 @@ await section("Document Scanner page", async () => {
     check("Clear all goes back to the start", !$("dropzone").hidden && $("stage").hidden && !$("cameraStart").hidden);
   } finally {
     restore();
+  }
+});
+
+function rawPdf(objects, trailer = "/Root 1 0 R") {
+  let out = "%PDF-1.7\n";
+  const offsets = objects.map((o, i) => {
+    const at = out.length;
+    out += `${i + 1} 0 obj\n${typeof o === "string" ? o : `<< ${o.dict || ""} /Length ${o.data.length} >>\nstream\n${o.data}\nendstream`}\nendobj\n`;
+    return at;
+  });
+  const start = out.length;
+  return ascii(`${out}xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objects.length + 1} ${trailer} >>\nstartxref\n${start}\n%%EOF\n`);
+}
+
+let pageCount = 0;
+
+async function onToolPage(tool, workerFile, use, { prepare = () => {}, ...globals } = {}) {
+  const document = fakePage(read(`tools/${tool}/index.html`));
+  const $ = (id) => document.getElementById(id);
+  prepare($);
+  const worker = workerFile ? loadWorker(`tools/${tool}/${workerFile}`, await cachedEngine()) : null;
+  const jobs = [];
+  const files = new Map();
+  const makeUrl = URL.createObjectURL;
+  URL.createObjectURL = (blob) => {
+    files.set(`blob:page/${files.size}`, blob);
+    return `blob:page/${files.size - 1}`;
+  };
+  const restore = withGlobals({
+    document,
+    window: { addEventListener() {}, scrollTo() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    localStorage: { getItem: () => null, setItem() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    innerHeight: 800,
+    devicePixelRatio: 1,
+    requestAnimationFrame: (fn) => (fn(), 0),
+    ResizeObserver: class { observe() {} },
+    MutationObserver: class { observe() {} },
+    addEventListener() {},
+    Worker: class {
+      postMessage(data) {
+        jobs.push(data);
+        worker.run(data).then((reply) => this.onmessage({ data: { ...reply, id: data.id } }));
+      }
+      terminate() {}
+    },
+    ...globals,
+  });
+  const until = async (done) => {
+    for (let i = 0; i < 1000 && !done(); i++) await new Promise((r) => setTimeout(r, 5));
+    return done();
+  };
+  const idle = () => until(() => !$("msg").querySelector(".spinner"));
+  const page = {
+    document,
+    $,
+    jobs,
+    until,
+    idle,
+    qpdf: worker?.qpdf,
+    said: () => ($("msg").hidden ? "" : $("msg").textContent),
+    async pick(bytes, name = "file.pdf", type = "application/pdf") {
+      $("fileInput").files = [new File([bytes], name, { type })];
+      $("fileInput").fire("change");
+      await until(() => $("dropzone").hidden || !$("msg").hidden);
+      await idle();
+    },
+    async press(id) {
+      $(id).click();
+      await idle();
+    },
+    type(el, value, event = "input") {
+      el.value = value;
+      el.fire(event);
+    },
+    choose(name, value) {
+      const radios = document.querySelectorAll(`input[name="${name}"]`);
+      for (const r of radios) r.checked = r.value === value;
+      radios.find((r) => r.checked).fire("change");
+    },
+    download: async (id = "downloadBtn") => new Uint8Array(await files.get($(id).href).arrayBuffer()),
+  };
+  try {
+    await import(`${pathToFileURL(path.join(ROOT, `tools/${tool}/app.js`)).href}?page=${++pageCount}`);
+    await use(page);
+  } finally {
+    restore();
+    URL.createObjectURL = makeUrl;
+  }
+}
+
+const holds = (bytes, text) => Buffer.from(bytes).includes(text);
+const XMP = "/Type /Metadata /Subtype /XML";
+const uprightPhoto = () => {
+  const jpg = Buffer.from(fixture("exif.jpg"));
+  const tag = jpg.indexOf(Buffer.from([0x01, 0x12, 0x00, 0x03]));
+  const little = jpg.indexOf(Buffer.from([0x12, 0x01, 0x03, 0x00]));
+  if (tag >= 0) jpg[tag + 9] = 1;
+  else jpg[little + 8] = 1;
+  return new Uint8Array(jpg);
+};
+
+await section("Photo details stay out of saved files", async () => {
+  const { sniffImage } = await importModule("assets/js/codecs.js");
+  const { readMetadata, stripMetadata } = await importModule("assets/js/image-metadata.js");
+  const photo = uprightPhoto();
+  check("the test photo is upright and carries GPS", readMetadata(photo).orientation === 1 && readMetadata(photo).groups.some((g) => g.id === "gps"));
+
+  const posted = [];
+  const restore = withGlobals({ self: { postMessage: (m) => posted.push(m) } });
+  try {
+    await import(`${pathToFileURL(path.join(ROOT, "tools/images-to-pdf/convert-worker.js")).href}?photo`);
+    await self.onmessage({ data: { id: 1, files: [new Blob([photo])], settings: { page: "fit", margin: 0 } } });
+  } finally {
+    restore();
+  }
+  const pdf = new Uint8Array(await posted.find((m) => m.blob).blob.arrayBuffer());
+  const at = Buffer.from(pdf).indexOf(Buffer.from([0xff, 0xd8, 0xff]));
+  check("Images to PDF leaves the location and camera out of an upright JPG", holds(pdf, "/DCTDecode") && at > 0 && !holds(pdf, "TestModel") && !holds(pdf, "Exif"));
+  const scan = (b) => b.subarray(b.lastIndexOf(Buffer.from([0xff, 0xda])));
+  check("Images to PDF leaves the picture itself as it was", Buffer.from(pdf).includes(scan(Buffer.from(photo).subarray(0, Buffer.from(photo).lastIndexOf(Buffer.from([0xff, 0xd9])) + 2))));
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "qut-reduce-"));
+  const url = (rel) => JSON.stringify(pathToFileURL(path.join(ROOT, rel)).href);
+  fs.writeFileSync(path.join(tmp, "codecs.mjs"), `export * from ${url("assets/js/codecs.js")};\nexport const encodeJpeg = async () => self.encoded;\nexport const encodePng = encodeJpeg;\nexport const encodeWebp = encodeJpeg;\n`);
+  fs.writeFileSync(path.join(tmp, "worker.mjs"), read("tools/image-size-reducer/compress-worker.js").replace(/"\.\.\/\.\.\/([^"]+)"/g, (_, rel) => (rel.endsWith("codecs.js") ? '"./codecs.mjs"' : url(rel))));
+  const replies = [];
+  const pixels = { fillRect() {}, drawImage() {}, getImageData: (x, y, w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }) };
+  const undo = withGlobals({
+    self: { postMessage: (m) => replies.push(m), encoded: new ArrayBuffer(1000000) },
+    createImageBitmap: async () => ({ width: 40, height: 30, close() {} }),
+    OffscreenCanvas: class { getContext() { return pixels; } },
+  });
+  try {
+    await import(pathToFileURL(path.join(tmp, "worker.mjs")).href);
+    for (const [kind, name] of [["jpeg", "exif.jpg"], ["png", "exif.png"], ["webp", "exif.webp"]]) {
+      replies.length = 0;
+      await self.onmessage({ data: { id: 1, kind, file: new Blob([fixture(name)]), settings: { unit: "percent", width: 100, height: 100, format: "same", quality: 75, dpi: 0 } } });
+      const reply = replies.find((m) => "ok" in m);
+      const meta = reply.ok && readMetadata(new Uint8Array(reply.bytes));
+      check(`Image Size Reducer returns a ${kind} it can't shrink without its location, still upright`, reply.ok && reply.kept && reply.cleaned && meta.orientation === 6 && !meta.groups.some((g) => g.id === "gps") && !holds(new Uint8Array(reply.bytes), "TestModel"), JSON.stringify({ ok: reply.ok, kept: reply.kept }));
+    }
+    replies.length = 0;
+    self.encoded = buf(stripMetadata(photo).bytes);
+    await self.onmessage({ data: { id: 1, kind: "jpeg", file: new Blob([photo]), settings: { unit: "percent", width: 100, height: 100, format: "jpeg", quality: 75, dpi: 300 } } });
+    const sized = replies.find((m) => "ok" in m);
+    check("Image Size Reducer writes the resolution it was given", sized.ok && !sized.kept && sniffImage(new Uint8Array(sized.bytes)).dpi === 300, JSON.stringify({ ok: sized.ok, error: sized.error }));
+  } finally {
+    undo();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+await section("PDF Metadata Editor page", async () => {
+  const engine = await cachedEngine();
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R /Metadata 5 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Metadata 6 0 R /Contents 8 0 R /Resources << /XObject << /Metadata 7 0 R >> /Properties << /MC0 << /Metadata 9 0 R >> >> >> >>",
+    "<< /Title (Old title) /Author (Secret Author) /Company (Secret Company) >>",
+    { dict: XMP, data: "<xmp>Secret Author</xmp>" },
+    { dict: XMP, data: "<xmp>Secret Page</xmp>" },
+    { dict: "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 /ColorSpace /DeviceGray /Metadata 10 0 R", data: "a" },
+    { data: "q /Metadata Do Q" },
+    { dict: XMP, data: "<xmp>Secret Layer</xmp>" },
+    { dict: XMP, data: "<xmp>Secret Picture</xmp>" },
+  ];
+  const file = rawPdf(objects, "/Root 1 0 R /Info 4 0 R");
+  await onToolPage("pdf-metadata-editor", "metadata-worker.js", async ({ $, document, pick, press, type, download, qpdf }) => {
+    await pick(file, "report.pdf");
+    check("the page says when a PDF has XMP", /XMP/.test($("xmpNote").textContent));
+    await press("stripBtn");
+    const q = await qpdf();
+    const text = (bytes) => JSON.stringify(dumpPdf(q, bytes).json.qpdf[1], (k, v) => (k === "data" ? Buffer.from(v, "base64").toString("latin1") : v));
+    const first = text(await download());
+    check("Strip removes details from the file, its pages, pictures and layers", !$("result").hidden && !first.includes("Secret"), (first.match(/Secret \w+/g) || []).join());
+    check("Strip leaves the page and its picture alone", first.includes('"/Metadata":"') && first.includes('"/Subtype":"/Image"') && first.includes("q /Metadata Do Q"));
+    type(document.querySelector('[data-key="/Title"]'), "New title");
+    await press("saveBtn");
+    const second = await download();
+    check("a title saved after Strip doesn't bring the old details back", !text(second).includes("Secret") && JSON.stringify(inspectPdf(q, second).info) === '{"/Title":"u:New title"}', JSON.stringify(inspectPdf(q, second)?.info));
+    await press("clearBtn");
+    await pick(file, "report.pdf");
+    type(document.querySelector('[data-key="/Title"]'), "Newer title");
+    await press("saveBtn");
+    check("saving without Strip keeps the other details", text(await download()).includes("Secret Company") && $("resultTitle").textContent === "Edited copy ready");
+  });
+  const worker = loadWorker("tools/pdf-metadata-editor/metadata-worker.js", engine);
+  const packed = packedPdf([
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 612 792] >>",
+    "<< /Type /Page /Parent 2 0 R /Rotate 4 0 R /PieceInfo << /App << /LastModified (D:2024) >> >> >>",
+    "0",
+    "<< /Title (Secret) >>",
+  ], [[1, 2, 3], [4, 5]], "/Root 1 0 R /Info 5 0 R");
+  const r = await worker.run({ op: "write", strip: true, bytes: buf(packed), password: "", changes: { "/Author": "Me" } });
+  const q = await worker.qpdf();
+  check("Strip and save works when the PDF packs its objects", r.ok && JSON.stringify(inspectPdf(q, new Uint8Array(r.bytes)).info) === '{"/Author":"u:Me"}' && holds(new Uint8Array(r.bytes), "/ObjStm") && inspectPdf(q, new Uint8Array(r.bytes)).pages.length === 1, JSON.stringify(r.ok && inspectPdf(q, new Uint8Array(r.bytes)).info));
+});
+
+await section("PDF Safety Check page", async () => {
+  const opening = (action, ...more) => rawPdf(["<< /Type /Catalog /Pages 2 0 R /OpenAction " + action + " >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>", ...more]);
+  await onToolPage("pdf-safety-check", "safety-worker.js", async ({ $, pick }) => {
+    const read = async (bytes) => {
+      await pick(bytes);
+      const seen = { title: $("resultTitle").textContent, rows: $("checkList").textContent };
+      $("clearBtn").click();
+      return seen;
+    };
+    const direct = await read(opening("<< /S /Launch /F (calc.exe) >>"));
+    check("a program that starts by itself is reported", direct.title === "2 things to look at" && direct.rows.includes("calc.exe"), direct.title);
+    for (const [name, bytes] of [
+      ["its type", opening("<< /S 4 0 R /F (calc.exe) >>", "/Launch")],
+      ["its file name", opening("<< /S /Launch /F 4 0 R >>", "(calc.exe)")],
+      ["everything about it", opening("4 0 R", "<< /S 5 0 R /F << /UF 6 0 R >> >>", "/Launch", "(calc.exe)")],
+    ]) {
+      const seen = await read(bytes);
+      check(`a program is reported the same when ${name} is stored apart`, seen.title === direct.title && seen.rows === direct.rows, `${seen.title}: ${seen.rows.slice(0, 200)}`);
+    }
+    const script = await read(opening("<< /S /JavaScript /JS 4 0 R >>", "(app.alert\\(1\\))"));
+    check("a script stored apart is shown", script.rows.includes("app.alert(1)"), script.rows.slice(0, 200));
+    const odd = await read(opening("<< /S /Mystery >>"));
+    check("an unknown action that runs by itself is a warning", odd.title === "1 thing to look at" && /unknown type, Mystery/.test(odd.rows), odd.title);
+    const jump = await read(opening("<< /S /GoTo /D [3 0 R /Fit] >>"));
+    check("a jump to a page is still harmless", jump.title === "Nothing risky found" && jump.rows.includes("Harmless only"), jump.title);
+  });
+});
+
+class Pen {
+  setTransform(...m) { this.m = m; }
+  mul([a, b, c, d, e, f]) {
+    const m = this.m;
+    this.m = [m[0] * a + m[2] * b, m[1] * a + m[3] * b, m[0] * c + m[2] * d, m[1] * c + m[3] * d, m[0] * e + m[2] * f + m[4], m[1] * e + m[3] * f + m[5]];
+  }
+  translate(x, y) { this.mul([1, 0, 0, 1, x, y]); }
+  scale(x, y) { this.mul([x, 0, 0, y, 0, 0]); }
+  rotate(t) { this.mul([Math.cos(t), Math.sin(t), -Math.sin(t), Math.cos(t), 0, 0]); }
+  drawImage(_, x, y, w, h) {
+    const m = this.m;
+    this.corners = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([a, b]) => [m[0] * a + m[2] * b + m[4], m[1] * a + m[3] * b + m[5]]);
+  }
+}
+for (const name of ["save", "restore", "beginPath", "rect", "clip", "fillRect", "moveTo", "lineTo", "stroke", "strokeRect", "arc", "fill"]) Pen.prototype[name] = () => {};
+
+await section("Image Crop, Rotate & Flip page", async () => {
+  const pen = new Pen();
+  await onToolPage("image-crop-rotate", null, async ({ $, pick, press, type }) => {
+    const middle = () => pen.corners.reduce(([a, b], [x, y]) => [a + x / 4, b + y / 4], [0, 0]);
+    const first = () => {
+      const [mx, my] = middle();
+      const [x, y] = pen.corners[0];
+      return `${y < my ? "top" : "bottom"} ${x < mx ? "left" : "right"}`;
+    };
+    const slope = () => {
+      const [a, b] = pen.corners;
+      const t = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+      return Math.round(t > 90 ? t - 180 : t < -90 ? t + 180 : t);
+    };
+    await pick(fixture("exif.jpg"), "photo.jpg", "image/jpeg");
+    check("a picture opens upright", !$("stage").hidden && first() === "top left", first());
+    await press("rotateRightBtn");
+    check("Rotate right turns the picture right", first() === "top right", first());
+    await press("rotateLeftBtn");
+    for (const id of ["flipHBtn", "flipVBtn"]) {
+      await press(id);
+      const start = first();
+      const clockwise = ["top left", "top right", "bottom right", "bottom left"];
+      await press("rotateRightBtn");
+      check(`Rotate right still turns right after ${id === "flipHBtn" ? "Flip horizontal" : "Flip vertical"}`, clockwise.indexOf(first()) === (clockwise.indexOf(start) + 1) % 4, `${start} to ${first()}`);
+      await press("rotateLeftBtn");
+      check("and Rotate left turns it back", first() === start, first());
+      type($("angleInput"), "10");
+      check("the straighten slider leans the same way on a flipped picture", slope() === 10, String(slope()));
+      const before = pen.corners.map((c) => [...c]);
+      const [mx, my] = middle();
+      await press(id);
+      const mirrored = before.map(([x, y]) => (id === "flipHBtn" ? [2 * mx - x, y] : [x, 2 * my - y]));
+      check("flipping a straightened picture is a plain mirror, and the slider follows", pen.corners.every(([x, y], i) => Math.hypot(x - mirrored[i][0], y - mirrored[i][1]) < 0.01) && $("angleValue").textContent === "-10°" && $("angleInput").value === "-10", $("angleValue").textContent);
+      await press("resetBtn");
+    }
+    const width = $("cropW").value;
+    type($("cropW"), "", "change");
+    check("an emptied crop box goes back to its last value", width === "400" && $("cropW").value === "400", $("cropW").value);
+    type($("cropW"), "120", "change");
+    check("a typed crop width is used", $("cropW").value === "120");
+  }, {
+    prepare: ($) => ($("canvas").getContext = () => pen),
+    createImageBitmap: async () => ({ width: 400, height: 200, close() {} }),
+  });
+});
+
+await section("Exact Size pages", async () => {
+  await onToolPage("pdf-target-size", "target-worker.js", async ({ $, pick, type }) => {
+    const padded = new Uint8Array(501000);
+    padded.set(rawPdf(["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>"]));
+    await pick(padded);
+    type($("targetInput"), "500");
+    check("a PDF just over 500 KB isn't shown as under it", $("targetHint").textContent === "This PDF is 501.0 KB. The copy will be 500 KB or less." && $("fileSize").textContent === "501.0 KB", `${$("targetHint").textContent} | ${$("fileSize").textContent}`);
+  });
+  const targets = [];
+  await onToolPage("image-target-size", null, async ({ $, document, until, type }) => {
+    type($("targetInput"), "500");
+    $("fileInput").files = [new File([fixture("exif.jpg"), new Uint8Array(501000 - fixture("exif.jpg").length)], "photo.jpg", { type: "image/jpeg" })];
+    $("fileInput").fire("change");
+    await until(() => $("fileList").children.length);
+    const row = () => $("fileList").children[0];
+    check("the picture's size is counted the way its limit is", row().querySelector(".file-size").textContent === "501.0 KB", row().textContent);
+    $("compressBtn").click();
+    await until(() => !$("result").hidden);
+    check("a picture still over the limit shows a size over it", row().querySelector(".file-flag").textContent.includes("500.5 KB, still over 500 KB") && $("statAfter").textContent === "500.5 KB" && targets[0] === 500000, row().querySelector(".file-flag").textContent);
+  }, {
+    OffscreenCanvas: class {},
+    Worker: class {
+      postMessage({ id, settings }) {
+        targets.push(settings.target);
+        setTimeout(() => this.onmessage({ data: { id, ok: true, met: false, bytes: new ArrayBuffer(500500), type: "image/jpeg", ext: "jpg", width: 9, height: 9, quality: 1 } }), 0);
+      }
+      terminate() {}
+    },
+  });
+});
+
+await section("Details shared by every page", async () => {
+  const { bindZipButton } = await importModule("assets/js/zip.js");
+  const { readZip } = await importModule("tools/whatsapp-chat-pdf/zip-reader.js");
+  const button = fakePage("<head></head><body><a id=\"zip\">ZIP</a></body>").getElementById("zip");
+  let zip = null;
+  const makeUrl = URL.createObjectURL;
+  URL.createObjectURL = (blob) => ((zip = blob), "blob:zip");
+  bindZipButton(button, "all.zip", () => ["IMG_1.JPG", "img_1.jpg", "a.jpg", "a.jpg", "A (1).jpg"].map((name) => ({ name, blob: new Blob([name]) })), () => {});
+  button.click();
+  for (let i = 0; i < 200 && !zip; i++) await new Promise((r) => setTimeout(r, 5));
+  URL.createObjectURL = makeUrl;
+  const names = (await readZip(zip)).map((e) => e.name);
+  check("names in a ZIP stay apart on Windows, which ignores capitals", names.length === 5 && new Set(names.map((n) => n.toLowerCase())).size === 5 && names[0] === "IMG_1.JPG", names.join());
+
+  const document = fakePage("<head></head><body><button id=\"theme\"></button></body>");
+  document.documentElement.dataset.theme = "light";
+  const restore = withGlobals({ document, getComputedStyle: () => ({ getPropertyValue: () => "" }), localStorage: { setItem() { throw new Error("blocked"); } } });
+  try {
+    const { initTheme } = await importModule("assets/js/common.js");
+    const theme = document.getElementById("theme");
+    initTheme(theme);
+    let error = "";
+    try {
+      theme.click();
+    } catch (err) {
+      error = err.message;
+    }
+    check("the theme button works when the browser blocks storage", !error && document.documentElement.dataset.theme === "dark" && theme.getAttribute("aria-label") === "Switch to light mode", `${error} ${theme.getAttribute("aria-label")}`);
+  } finally {
+    restore();
+  }
+
+  const { readMetadata, stripMetadata } = await importModule("assets/js/image-metadata.js");
+  const jpg = stripMetadata(fixture("exif.jpg"), { keepOrientation: false }).bytes;
+  const header = [...ascii("JFIF\0"), 1, 1, 0, 0, 1, 0, 1];
+  const withThumb = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 28, ...header, 2, 2, ...ascii("SECRETTHUMB!"), ...jpg.subarray(2)]);
+  const clean = stripMetadata(withThumb);
+  check("a thumbnail in the JPG header is listed", readMetadata(withThumb).groups.some((g) => g.id === "thumbnail"));
+  check("and removed, with the header kept", clean.removed.join() === "thumbnail" && Buffer.from(clean.bytes).equals(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...header, 0, 0, ...jpg.subarray(2)])), clean.removed?.join());
+  check("a plain JPG header is left alone", stripMetadata(clean.bytes).changed === false);
+});
+
+const onePage = (page, ...more) => rawPdf(["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] ${page} >>`, ...more]);
+const grayPicture = { dict: "/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 /ColorSpace /DeviceGray", data: "abcd" };
+
+function pngSamples(bytes) {
+  const png = Buffer.from(bytes);
+  const data = [];
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) {
+    if (png.toString("latin1", at + 4, at + 8) === "IDAT") data.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  }
+  return [...zlib.inflateSync(Buffer.concat(data)).subarray(1)];
+}
+
+await section("PDF Image Extractor on unusual PDFs", async () => {
+  const worker = loadWorker("tools/pdf-image-extractor/extract-worker.js", await cachedEngine());
+  const extract = (bytes) => worker.run({ bytes: buf(bytes), password: "" });
+  const colors = (first) => [...first, 0x60, 0x70, 0x50, 0x40, 0x7a, 0x7a, 0x7a, 0x30, 0x60, 0x50];
+  const palettes = {
+    "a byte the PDF text code gives another meaning": [0x60, 0x60, 0x60, 0x70, 0x50, 0x40, 0x7a, 0x7a, 0x7a, 0x84, 0x60, 0x50],
+    "a byte that stands for € in PDF text": [0x60, 0x60, 0x60, 0x70, 0x50, 0x40, 0x7a, 0x7a, 0x7a, 0xa0, 0x60, 0x50],
+    "control bytes": [0, 0, 0, 10, 20, 30, 200, 100, 50, 255, 255, 255],
+    "the start of UTF-16 text": colors([0xfe, 0xff]),
+    "the start of reversed UTF-16 text": colors([0xff, 0xfe]),
+    "brackets and backslashes after the start of UTF-16 text": [0xfe, 0xff, 0x28, 0x29, 0x5c, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47],
+    "the start of UTF-8 text": [0xef, 0xbb, 0xbf, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49],
+  };
+  for (const [name, palette] of Object.entries(palettes)) {
+    for (const apart of [false, true]) {
+      const hex = `<${Buffer.from(palette).toString("hex")}>`;
+      const r = await extract(onePage("/Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> >>", { data: "/Im0 Do" }, { dict: `/Type /XObject /Subtype /Image /Width 4 /Height 1 /BitsPerComponent 8 /ColorSpace [/Indexed /DeviceRGB 3 ${apart ? "6 0 R" : hex}]`, data: "\0\x01\x02\x03" }, ...(apart ? [hex] : [])));
+      const got = r.images?.[0] && pngSamples(r.images[0].bytes).join();
+      check(`a palette with ${name} keeps its colors${apart ? " when stored apart" : ""}`, got === palette.join(), got || JSON.stringify(r.skipped));
+    }
+  }
+
+  const xobjects = "/XObject << /Im0 5 0 R >>";
+  const stamp = (flags) => onePage("/Annots [6 0 R]", "null", grayPicture, `<< /Type /Annot /Subtype /Stamp /Rect [0 0 9 9] /F ${flags} /AP << /N 7 0 R >> >>`, { dict: `/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources << ${xobjects} >>`, data: "/Im0 Do" });
+  const found = async (bytes) => (await extract(bytes)).images.map((i) => `${i.width}x${i.height} on ${i.pages}`).join();
+  check("a picture in a stamp is found", (await found(stamp(4))) === "2x2 on 1", await found(stamp(4)));
+  check("a picture in a hidden stamp isn't", (await found(stamp(2))) === "");
+  check("a picture in a button's current look is found", (await found(onePage("/Annots [6 0 R]", "null", grayPicture, "<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /AS /On /AP << /N << /On 7 0 R /Off 8 0 R >> >> >>", { dict: `/Subtype /Form /BBox [0 0 9 9] /Resources << ${xobjects} >>`, data: "/Im0 Do" }, { dict: "/Subtype /Form /BBox [0 0 9 9]", data: "" }))) === "2x2 on 1");
+  check("a picture in a fill pattern is found", (await found(onePage("/Contents 4 0 R /Resources << /Pattern << /P0 6 0 R >> >>", { data: "/Pattern cs /P0 scn 0 0 200 200 re f" }, grayPicture, { dict: `/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 /Resources << ${xobjects} >>`, data: "/Im0 Do" }))) === "2x2 on 1");
+  check("a drawing command split over two content streams is found", (await found(onePage(`/Contents [4 0 R 6 0 R] /Resources << ${xobjects} >>`, { data: "q /Im0" }, grayPicture, { data: "Do Q" }))) === "2x2 on 1");
+  check("a picture that is never drawn is still left out", (await found(onePage(`/Contents 4 0 R /Resources << ${xobjects} >>`, { data: "q Q" }, grayPicture))) === "");
+
+  const depth = 26;
+  const nested = Array.from({ length: depth }, (_, i) => ({ dict: `/Subtype /Form /BBox [0 0 9 9] /Resources << /XObject << /F0 ${i + 1 < depth ? i + 7 : 5} 0 R >> >>`, data: "/F0 Do /F0 Do" }));
+  const started = performance.now();
+  const deep = await found(onePage("/Contents 4 0 R /Resources << /XObject << /F0 6 0 R >> >>", { data: "/F0 Do" }, grayPicture, ...nested));
+  check("groups nested 26 deep are read once each", deep === "2x2 on 1" && performance.now() - started < 5000, `${deep} in ${Math.round(performance.now() - started)} ms`);
+});
+
+await section("Signed PDFs", async () => {
+  const engine = await cachedEngine();
+  const filler = loadWorker("tools/pdf-form-filler/form-worker.js", engine);
+  Object.assign(filler.ctx, { atob, btoa });
+  const signer = loadWorker("tools/pdf-sign/sign-worker.js", engine);
+  Object.assign(signer.ctx, { atob, btoa });
+  const seal = "<< /Type /Sig /Filter /Adobe.PPKLite /ByteRange [0 10 20 30] /Contents <00> >>";
+  const make = (listed) => formPdf({
+    extra: (pdf) => {
+      const id = pdf.reserve();
+      pdf.object(id, `<< /Type /Annot /Subtype /Widget /FT /Sig /T (sig) /Rect [0 0 0 0] /V ${seal} >>`);
+      return { fields: `${id} 0 R`, annots: listed ? `${id} 0 R` : "" };
+    },
+  });
+  for (const listed of [true, false]) {
+    const read = await filler.run({ op: "read", bytes: buf(await make(listed)), password: "" });
+    const inspected = await signer.run({ op: "inspect", bytes: buf(await make(listed)), password: "" });
+    check(`Form Filler and Sign PDF both notice a signature ${listed ? "on the page" : "that no page lists"}`, read.signed === true && inspected.certified === true, `${read.signed} ${inspected.certified}`);
+  }
+  const plain = await filler.run({ op: "read", bytes: buf(await formPdf()), password: "" });
+  check("a form without a signature gets no warning", plain.ok && plain.signed === false);
+});
+
+await section("Page lists", async () => {
+  const { parsePageRanges, pagesIn } = await importModule("core/pdf/page-ranges.js");
+  const list = (text) => JSON.stringify(parsePageRanges(text, 10).list ?? null);
+  const expected = { "1-3,5": "[[1,3],[5,5]]", "8-z": "[[8,10]]", z: "[[10,10]]", "3-": "[[3,10]]", "-2": "[[1,2]]", "5-2": "[[5,2]]", "1,,3": "[[1,1],[3,3]]", "3 – 5; 1 4": "[[3,5],[1,1],[4,4]]", 0: "null", "2-11": "null", a: "null", "": "null", "-": "null", "1-2-3": "null" };
+  for (const [text, want] of Object.entries(expected)) check(`"${text}" is read as ${want}`, list(text) === want, list(text));
+  check("pages are counted once and in order", pagesIn([[5, 2], [3, 3], [9, 9]]).join() === "2,3,4,5,9");
+  for (const tool of ["pdf-merge-split", "pdf-to-images", "pdf-sign"]) check(`${tool} uses the shared page list`, read(`tools/${tool}/app.js`).includes('from "../../core/pdf/page-ranges.js"'));
+});
+
+await section("PDF Merge, Split & Extract page", async () => {
+  const engine = await cachedEngine();
+  const plain = await samplePdf();
+  const adder = loadWorker("tools/pdf-password-adder/encrypt-worker.js", engine);
+  const locked = new Uint8Array((await adder.run({ bytes: buf(plain), password: "open", ownerPassword: "" })).bytes);
+  await onToolPage("pdf-merge-split", "merge-split-worker.js", async ({ $, choose, pick, press, type, until, download, said, qpdf }) => {
+    const ready = () => until(() => !$("runBtn").disabled);
+    const run = async () => {
+      await press("runBtn");
+      await until(() => !$("result").hidden || said());
+      return $("resultNote").hidden ? "" : $("resultNote").textContent;
+    };
+    choose("mode", "extract");
+    await pick(plain, "plain.pdf");
+    await ready();
+    type($("rangeInput"), "3-");
+    check("Extract takes an open range", (await run()) === "" && inspectPdf(await qpdf(), await download()).pages.length === 1, said());
+    choose("mode", "split");
+    const splitNote = await run();
+    const total = $("statSize").textContent;
+    check("Split says when the files add up to more than the original", /^Together these files are larger than the original/.test(splitNote), `${splitNote} ${total} from ${plain.length}`);
+    await press("clearBtn");
+    choose("mode", "extract");
+    await pick(locked, "locked.pdf");
+    await until(() => !$("fileList").querySelector(".pms-password").hidden);
+    const form = $("fileList").querySelector(".pms-password");
+    form.querySelector("input").value = "open";
+    form.fire("submit");
+    await ready();
+    type($("rangeInput"), "1");
+    const lockedNote = await run();
+    check("a copy of a locked PDF is said to be unlocked, and is", /opens without a password\.$/.test(lockedNote) && inspectPdf(await qpdf(), await download())?.encrypted === false, lockedNote);
+  });
+  const html = read("tools/pdf-merge-split/index.html");
+  check("the page says what isn't carried over", ["Bookmarks", "attached files", "document title", "password"].every((word) => new RegExp(`${word}[^.]*aren't carried over`).test(html)));
+});
+
+await section("PDF Size Reducer page", async () => {
+  const sent = [];
+  await onToolPage("pdf-size-reducer", null, async ({ $, choose, pick, press, type, said }) => {
+    await pick(await samplePdf());
+    choose("preset", "custom");
+    for (const [unit, id, value, message] of [["percent", "sizeInput", "", /Scale must be a whole number from 1 to 100%/], ["percent", "sizeInput", "0", /Scale/], ["percent", "sizeInput", "150", /Scale/], ["pixels", "sizeInput", "", /Longest side must be/], ["pixels", "sizeInput", "12.5", /Longest side/], ["pixels", "qualityInput", "0", /Image quality must be/]]) {
+      type($("unitSelect"), unit, "change");
+      type($("qualityInput"), "75");
+      type($(id), value);
+      await press("compressBtn");
+      check(`"${value}" for the ${unit === "percent" ? "scale" : id === "sizeInput" ? "longest side" : "quality"} is refused, not replaced`, message.test(said()) && !sent.length, said());
+    }
+    type($("sizeInput"), "900");
+    type($("qualityInput"), "60");
+    check("typing again clears the message", said() === "");
+    await press("compressBtn");
+    check("typed settings are used as they are", sent.length === 1 && sent[0].preset === "custom" && sent[0].unit === "pixels" && sent[0].size === 900 && sent[0].quality === 60, JSON.stringify(sent));
+  }, {
+    Worker: class {
+      postMessage({ id, file, ...job }) {
+        sent.push(job);
+        setTimeout(() => this.onmessage({ data: { id, ok: true, bytes: new Uint8Array(9), resized: 0 } }), 0);
+      }
+      terminate() {}
+    },
+  });
+  check("the page says that lossless pictures are converted", /Pictures stored without quality loss[^.]* are turned into JPEG/.test(read("tools/pdf-size-reducer/index.html")));
+});
+
+await section("Bank Statement edge cases", async () => {
+  const S = await importModule("tools/bank-statement/statement.js");
+  const B = await importModule("tests/bank-statements.mjs");
+  const parse = (made) => S.parseStatement(B.toPages(made.doc, S.pageWords)).accounts[0];
+  let wrong = "";
+  for (const opening of [0, 0.5, 1.1, 9.75, 12.05, 28.02, 50.5, 99.99, 100, 25000]) {
+    for (const count of [3, 7, 24, 40]) {
+      const data = B.sampleRows(count, { opening });
+      const acc = parse(B.hdfc({ data }));
+      const debits = Math.round(data.rows.reduce((n, r) => n + r.debit, 0) * 100);
+      if (acc.rows.length !== count || acc.status !== "ok" || acc.debit !== debits) wrong ||= `opening ${opening}: ${acc.rows.length} rows for ${count}, ${acc.status}`;
+    }
+  }
+  check("an HDFC summary line is never read as a transaction, however small the opening balance", !wrong, wrong);
+
+  const lines = ["PAGE INDUSTRIES LTD DIVIDEND", "NOTE 10 PRO MOBILE EMI", "Notes for exam", "Please pay rent", "Important dues", "Statement of dues", "www.shop.in order 12"];
+  for (const line of lines) {
+    const data = B.sampleRows(12);
+    data.rows[5].lines = ["UPI/DR/612345678901", line];
+    data.rows[11].lines = ["UPI/DR/612345678902", line];
+    const acc = parse(B.sbi({ data }));
+    check(`a description line starting "${line.split(" ")[0]}" is kept`, acc.status === "ok" && acc.rows[5].description.endsWith(line) && acc.rows[11].description.endsWith(line), `${acc.rows[5].description} | ${acc.rows[11].description}`);
+  }
+  for (const footer of ["Please do not share your PIN with anyone, including bank staff.", "Page intentionally left blank", "Important: keep this statement safe", "This is a computer generated statement"]) {
+    const made = B.sbi({ data: B.sampleRows(12) });
+    const last = made.doc.pages.at(-1).items.at(-1);
+    last.str = footer;
+    last.width = B.textWidth(footer, last.size);
+    last.y -= 8;
+    const acc = parse(made);
+    check(`a footer line starting "${footer.split(" ")[0]}" stays out of the last row`, acc.status === "ok" && !acc.rows.at(-1).description.includes(footer.split(" ")[1]), acc.rows.at(-1).description);
+  }
+});
+
+await section("WhatsApp chat page headers", async () => {
+  const { buildChatPdf } = await importModule("tools/whatsapp-chat-pdf/chat-pdf.js");
+  const { parseChat } = await importModule("tools/whatsapp-chat-pdf/chat-parser.js");
+  const messages = parseChat(Array.from({ length: 90 }, (_, i) => `12/05/2024, 10:${String(i % 60).padStart(2, "0")} - Ravi: hello ${i}`).join("\n")).messages;
+  const drawer = fakeDrawer();
+  const drawn = [];
+  const emoji = drawer.emoji;
+  drawer.emoji = (text) => (drawn.push(text), emoji(text));
+  let cut = "";
+  for (let n = 40; n < 60; n++) {
+    for (const [title, whole] of [["🎉🎂".repeat(n), /^(🎉|🎂)$/u], ["👨‍👩‍👧".repeat(n), /^👨‍👩‍👧$/u]]) {
+      drawn.length = 0;
+      await buildChatPdf({ title, messages, order: "dmy", settings: { page: "a4", from: 0, to: 99999999, photos: "none" }, drawer, loadPhoto: async () => null });
+      cut ||= drawn.find((text) => !whole.test(text)) ? `${n} times ${title.slice(0, 8)}` : "";
+    }
+  }
+  check("a long title is cut between emoji, never inside one", !cut, cut);
+});
+
+await section("Settings lock while a tool works", async () => {
+  const pdf = rawPdf(["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>"]);
+  const photo = [fixture("exif.jpg"), "photo.jpg", "image/jpeg"];
+  for (const [tool, settings, file, start] of [
+    ["images-to-pdf", "options", photo, ({ $ }) => $("convertBtn").click()],
+    ["image-converter", "options", photo, ({ $ }) => $("convertBtn").click()],
+    ["pdf-size-reducer", "options", [pdf], ({ $ }) => $("compressBtn").click()],
+    ["pdf-target-size", "options", [new Uint8Array([...pdf, ...new Uint8Array(200000)])], ({ $, type }) => (type($("targetInput"), "100"), $("compressBtn").click())],
+    ["pdf-password-adder", "passwordBlock", [pdf], ({ $, type }) => (type($("passwordInput"), "secret"), type($("confirmInput"), "secret"), $("passwordBlock").fire("submit"))],
+    ["pdf-metadata-editor", "metaWrap", [pdf], ({ $ }) => $("stripBtn").click()],
+  ]) {
+    let answer = null;
+    await onToolPage(tool, null, async (page) => {
+      const { $, until } = page;
+      await page.pick(...file);
+      await until(() => !$(settings).hidden);
+      const before = !$(settings).hidden && !$(settings).inert;
+      start(page);
+      const started = await until(() => answer);
+      const during = $(settings).inert;
+      answer?.();
+      await until(() => !$(settings).inert);
+      check(`${tool} locks its settings while it works and unlocks them after`, before && started && during && !$(settings).inert, JSON.stringify({ before, started: Boolean(started), during, after: $(settings).inert, said: page.said() }));
+    }, {
+      createImageBitmap: async () => { throw new Error("no preview"); },
+      OffscreenCanvas: class {},
+      Worker: class {
+        postMessage({ id, op }) {
+          if (op === "read" || op === "check") setTimeout(() => this.onmessage({ data: { id, ok: true, fields: new Proxy({}, { get: () => "" }), hasInfo: true } }), 0);
+          else answer = () => this.onmessage({ data: { id, ok: false, fatal: "stopped", error: "crashed" } });
+        }
+        terminate() {}
+      },
+    });
   }
 });
 

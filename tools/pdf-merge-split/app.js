@@ -11,6 +11,7 @@ import {
 } from "../../assets/js/common.js";
 import { buildZip } from "../../assets/js/zip.js";
 import { isPdfFile, looksLikePdf } from "../../core/pdf/files.js";
+import { parsePageRanges } from "../../core/pdf/page-ranges.js";
 import { ENGINE_CRASHED, ENGINE_FAILED, REPAIR_HINT, damaged } from "../../core/pdf/messages.js";
 
 initTheme(document.querySelector(".theme-toggle"));
@@ -41,6 +42,7 @@ const statFilesLabel = document.getElementById("statFilesLabel");
 const statFiles = document.getElementById("statFiles");
 const statPages = document.getElementById("statPages");
 const statSize = document.getElementById("statSize");
+const resultNote = document.getElementById("resultNote");
 const downloadBtn = document.getElementById("downloadBtn");
 const itemTemplate = document.getElementById("itemTemplate");
 
@@ -52,7 +54,7 @@ const MODE_TEXT = {
   split: { button: "Split PDF", hint: "Splits the first PDF into separate files as a ZIP." },
   extract: {
     button: "Extract pages",
-    hint: "Enter pages or ranges like 1-3,5,8-z (z means the last page).",
+    hint: "Enter pages or ranges like 1-3, 5, 8-z (z means the last page). A range like 5-2 puts those pages in reverse order.",
   },
 };
 
@@ -68,27 +70,6 @@ function mode() {
 
 function stripExt(name) {
   return name.replace(/\.[^./]+$/, "");
-}
-
-function parseRanges(text, pages) {
-  const parts = text.split(",").map((s) => s.trim());
-  const list = [];
-  for (const part of parts) {
-    const m = /^(\d+|z)(?:\s*-\s*(\d+|z))?$/i.exec(part);
-    if (!m) {
-      return { error: part ? `"${part}" isn't a valid page range. Use something like 1-3,5,8-z.` : "Enter the pages to use, for example 1-3,5,8-z." };
-    }
-    const toNum = (s) => (/^z$/i.test(s) ? pages : parseInt(s, 10));
-    const a = toNum(m[1]);
-    const b = m[2] === undefined ? a : toNum(m[2]);
-    for (const n of [a, b]) {
-      if (n < 1 || n > pages) {
-        return { error: `Page ${n} doesn't exist. This PDF has ${pages} ${pages === 1 ? "page" : "pages"}.` };
-      }
-    }
-    list.push([a, b]);
-  }
-  return { list };
 }
 
 function rangeText([a, b]) {
@@ -151,7 +132,7 @@ function updateControls() {
   rangeLabel.textContent = m === "extract" ? "Pages to extract" : "Page ranges, one file per range";
   modeHint.textContent =
     m === "split" && split === "ranges"
-      ? "Each comma-separated range becomes a file (z means the last page)."
+      ? "Each comma-separated range becomes a file (z means the last page, and 5-2 reverses the order)."
       : MODE_TEXT[m].hint;
   runBtn.textContent = MODE_TEXT[m].button;
   options.inert = working;
@@ -299,7 +280,7 @@ function plan() {
   const base = stripExt(item.name);
   const files = [{ file: item.file, password: item.password }];
   if (m === "extract") {
-    const parsed = parseRanges(rangeInput.value, item.pages);
+    const parsed = parsePageRanges(rangeInput.value, item.pages);
     if (parsed.error) return { error: parsed.error, focus: rangeInput };
     const text = parsed.list.map(rangeText).join(",");
     const count = parsed.list.reduce((n, [a, b]) => n + Math.abs(b - a) + 1, 0);
@@ -325,7 +306,7 @@ function plan() {
     for (let a = 1; a <= item.pages; a += n) list.push([a, Math.min(a + n - 1, item.pages)]);
     split = n;
   } else {
-    const parsed = parseRanges(rangeInput.value, item.pages);
+    const parsed = parsePageRanges(rangeInput.value, item.pages);
     if (parsed.error) return { error: parsed.error, focus: rangeInput };
     list = parsed.list;
   }
@@ -432,6 +413,16 @@ async function finish(p, results, token) {
     statFilesWrap.hidden = true;
   }
   statPages.textContent = String(p.pages);
+  const before = p.files.reduce((n, f) => n + f.file.size, 0);
+  const notes = [];
+  if (total > before) {
+    notes.push(results.length > 1
+      ? "Together these files are larger than the original, because fonts and other shared parts are copied into each one."
+      : `The new file is larger than the ${p.files.length > 1 ? "originals" : "original"} because the PDF was rewritten.`);
+  }
+  if (p.files.some((f) => f.password)) notes.push(`${results.length > 1 ? "These files open" : "The new file opens"} without a password.`);
+  resultNote.textContent = notes.join(" ");
+  resultNote.hidden = !notes.length;
   statSize.textContent = formatBytes(total);
   hideMsg();
   result.hidden = false;

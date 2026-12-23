@@ -1,4 +1,4 @@
-importScripts("../../assets/js/qpdf.js", "../../assets/js/pdf-images.js");
+importScripts("../../assets/js/qpdf.js", "../../assets/js/pdf-json.js", "../../assets/js/pdf-images.js");
 
 const LEVELS = Array.from({ length: 18 }, (_, i) => ({ unit: "pixels", size: Math.round(3200 * 0.84 ** i), quality: Math.round(85 - i * 3.4) }));
 

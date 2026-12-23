@@ -1,4 +1,4 @@
-import { initTheme, formatBytes } from "../../assets/js/common.js";
+import { initTheme, formatDecimalBytes } from "../../assets/js/common.js";
 import { bindTargetSize } from "../../assets/js/target-size.js";
 import { createPdfFileTool } from "../../core/pdf/single-file.js";
 import { damaged } from "../../core/pdf/messages.js";
@@ -17,6 +17,7 @@ const MIN_TARGET = 1000;
 
 const tool = createPdfFileTool({
   worker: "./target-worker.js",
+  formatSize: formatDecimalBytes,
   password: {
     form: document.getElementById("passwordBlock"),
     input: document.getElementById("passwordInput"),
@@ -48,9 +49,9 @@ function syncHint() {
   } else if (bytes < MIN_TARGET) {
     targetHint.textContent = "Enter a target of at least 1 KB.";
   } else if (tool.size <= bytes) {
-    targetHint.textContent = `This PDF is ${formatBytes(tool.size)}, already under ${target.label()}.`;
+    targetHint.textContent = `This PDF is ${formatDecimalBytes(tool.size)}, already under ${target.label()}.`;
   } else {
-    targetHint.textContent = `This PDF is ${formatBytes(tool.size)}. The copy will be ${target.label()} or less.`;
+    targetHint.textContent = `This PDF is ${formatDecimalBytes(tool.size)}. The copy will be ${target.label()} or less.`;
   }
   targetHint.hidden = !targetHint.textContent;
 }
@@ -63,7 +64,7 @@ async function shrink() {
     return;
   }
   if (tool.size <= bytes) {
-    tool.showMsg("info", `This PDF is ${formatBytes(tool.size)}, already under ${target.label()}. You can upload it as it is.`);
+    tool.showMsg("info", `This PDF is ${formatDecimalBytes(tool.size)}, already under ${target.label()}. You can upload it as it is.`);
     return;
   }
   const label = target.label();
@@ -84,7 +85,7 @@ async function shrink() {
     ? "Cleaning up the file was enough. Images weren't changed."
     : `Images were saved at up to ${r.side} px and ${r.quality}% quality.`;
   resultFlag.hidden = r.met;
-  resultFlag.textContent = `This is the smallest this PDF can get, ${formatBytes(r.bytes.byteLength)}, which is still over ${label}. Text, drawings and fonts can't be shrunk further.`;
+  resultFlag.textContent = `This is the smallest this PDF can get, ${formatDecimalBytes(r.bytes.byteLength)}, which is still over ${label}. Text, drawings and fonts can't be shrunk further.`;
   tool.showResult(r.bytes, r.met ? "_" + label.replace(/\s+/g, "").replace(".", "-") : "_compressed");
 }
 

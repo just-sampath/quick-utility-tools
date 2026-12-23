@@ -1,4 +1,4 @@
-importScripts("../../assets/js/qpdf.js", "../../assets/js/pdf-extract-images.js");
+importScripts("../../assets/js/qpdf.js", "../../assets/js/pdf-json.js", "../../assets/js/pdf-extract-images.js");
 
 const MARKUP = new Set(["/Link", "/Popup", "/Highlight", "/Underline", "/StrikeOut", "/Squiggly"]);
 
@@ -13,20 +13,6 @@ function fromBase64(text) {
 }
 
 const num = (v) => String(Math.round(v * 1e5) / 1e5 + 0);
-
-function isCertified(objects) {
-  const root = dictOf(objects, dictOf(objects, objects.trailer?.value)?.["/Root"]);
-  const perms = dictOf(objects, root?.["/Perms"]) || {};
-  const rights = [perms["/UR3"], perms["/UR"]].filter(Boolean);
-  const seals = (dict) => Boolean(dict && dict["/ByteRange"] && dict["/Contents"]);
-  return Object.entries(objects).some(([key, entry]) => {
-    const dict = entry?.value;
-    if (!dict || typeof dict !== "object" || Array.isArray(dict)) return false;
-    if (seals(dict)) return !rights.includes(key.slice(4));
-    const value = dict["/V"];
-    return Boolean(value && typeof value === "object" && seals(value));
-  });
-}
 
 function readPdf(q, pw) {
   const code = qpdfExec(q, [...pw, "--json=2", "--json-key=pages", "--json-key=qpdf", "--json-stream-data=none", "/job/in.pdf", "/job/in.json"]);
@@ -171,7 +157,7 @@ self.onmessage = async (e) => {
     if (op === "inspect") {
       const json = readPdf(q, pw);
       reply = json
-        ? { ok: true, pages: json.pages.length, certified: isCertified(json.qpdf[1]) }
+        ? { ok: true, pages: json.pages.length, certified: pdfIsSigned(json.qpdf[1]) }
         : { ok: false, needsPassword: !password && qpdfPasswordProblem(), wrongPassword: !!password && qpdfPasswordProblem() };
     } else {
       reply = sign(q, pw, e.data);

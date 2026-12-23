@@ -1,4 +1,6 @@
 import { encodeJpeg, encodeWebp, encodePng, decodeImage, capSize, JobError } from "../../assets/js/codecs.js";
+import { stripMetadata } from "../../assets/js/image-metadata.js";
+import { setJpegDpi } from "../../assets/js/jpeg-dpi.js";
 import { crc32 } from "../../assets/js/zip.js";
 
 const TYPES = { jpeg: ["image/jpeg", "jpg"], webp: ["image/webp", "webp"], png: ["image/png", "png"] };
@@ -48,23 +50,6 @@ function setPngDpi(buffer, dpi) {
   return out.buffer;
 }
 
-function setJpegDpi(buffer, dpi) {
-  const src = new Uint8Array(buffer);
-  const hasJfif = src[2] === 0xff && src[3] === 0xe0 && src[6] === 0x4a && src[7] === 0x46 && src[8] === 0x49 && src[9] === 0x46;
-  if (hasJfif) {
-    src[13] = 1;
-    src[14] = src[16] = dpi >> 8;
-    src[15] = src[17] = dpi & 0xff;
-    return src.buffer;
-  }
-  const jfif = new Uint8Array([0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 1, dpi >> 8, dpi & 0xff, dpi >> 8, dpi & 0xff, 0, 0]);
-  const out = new Uint8Array(src.length + jfif.length);
-  out.set(src.subarray(0, 2));
-  out.set(jfif, 2);
-  out.set(src.subarray(2), 2 + jfif.length);
-  return out.buffer;
-}
-
 async function compress(file, kind, settings, progress) {
   const bitmap = await decodeImage(file, kind, progress);
   const format = settings.format === "same" ? (kind in TYPES ? kind : "jpeg") : settings.format;
@@ -86,10 +71,11 @@ async function compress(file, kind, settings, progress) {
   let out = await encode(format, imageData, settings);
   const dpiSkipped = settings.dpi > 0 && format === "webp";
   const dpiWanted = settings.dpi > 0 && !dpiSkipped;
-  if (dpiWanted && format === "jpeg") out = setJpegDpi(out, settings.dpi);
+  if (dpiWanted && format === "jpeg") out = setJpegDpi(new Uint8Array(out), settings.dpi).buffer;
   if (dpiWanted && format === "png") out = setPngDpi(out, settings.dpi);
   if (out.byteLength >= file.size && format === kind && !resized && !dpiWanted) {
-    return { bytes: await file.arrayBuffer(), type: file.type || TYPES[kind][0], ext: TYPES[kind][1], width, height, kept: true, capped, dpiSkipped };
+    const clean = stripMetadata(new Uint8Array(await file.arrayBuffer()));
+    if (clean.ok) return { bytes: clean.bytes.buffer, type: file.type || TYPES[kind][0], ext: TYPES[kind][1], width, height, kept: true, cleaned: clean.changed, capped, dpiSkipped };
   }
   return { bytes: out, type: TYPES[format][0], ext: TYPES[format][1], width, height, kept: false, capped, dpiSkipped };
 }
