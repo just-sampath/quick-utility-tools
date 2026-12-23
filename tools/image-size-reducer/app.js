@@ -102,7 +102,6 @@ function isLocked() {
 
 function setLocked(on) {
   lockBtn.setAttribute("aria-pressed", String(on));
-  // SVG elements have no hidden property, so set the attribute itself.
   lockBtn.querySelector(".icon-locked").toggleAttribute("hidden", !on);
   lockBtn.querySelector(".icon-unlocked").toggleAttribute("hidden", on);
 }
