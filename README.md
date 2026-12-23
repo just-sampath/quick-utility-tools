@@ -170,6 +170,25 @@ Crops, rotates, straightens and flips one image at a time, entirely on a canvas.
 - Save as JPG, PNG, WebP or the original format, with a quality setting for JPG and WebP. The fill color (white or black) shows in the corners of a straightened JPG, while PNG and WebP keep them transparent.
 - EXIF orientation is applied on load, and saving strips photo metadata such as camera model and GPS location. Results larger than 16 megapixels, just under the browser's canvas limit, are scaled down and flagged.
 
+### Exam Photo and Signature
+
+Makes a photo or signature that fits an application form: the right shape, pixel size and file size, including the minimum.
+
+| Preset | File size | Dimensions | Source |
+|---|---|---|---|
+| UPSC photo | 20 to 200 KB | 700 × 900 px (UPSC gives no pixel size) | [UPSC photo and signature instructions](https://upsconline.nic.in/caf/assets/PDF/instruction-photo-signature-upload-upsc.pdf) |
+| UPSC signature (three in one picture) | 20 to 100 KB | 480 × 480 px (UPSC asks for 350 to 500 px) | Same instructions |
+| SSC signature | 10 to 20 KB | 709 × 236 px (about 6.0 × 2.0 cm at 300 DPI) | [CHSL 2026 notice](https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/notice_of_adv_chsl_2026.pdf), para 9.6, and the [Stenographers LDCE notice](https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_STENO-LDC_2026.pdf) of 17 November 2026 |
+| Bank photo (IBPS, SBI, RBI) | 20 to 50 KB | 200 × 230 px | [IBPS PO/MT-XVI notification](https://www.ibps.in/wp-content/uploads/Detailed-Notification_CRP-PO-XVI_Final_V1_30.06.2026.pdf), Annexure III, with the same numbers in the SBI PO and RBI upload guidelines of 2026 |
+| Bank signature (IBPS, SBI, RBI) | 10 to 20 KB | 140 × 60 px | Same notices |
+
+- The rules were read on 23 December 2026 and each preset links to its notice. **Custom** takes any width, height, minimum and maximum. SSC has no photo preset because its forms take the photo with the camera.
+- Drag, pinch or zoom the picture inside a frame in the form's shape, rotate it in 90 degree steps and straighten it by up to 20 degrees. Empty parts of the frame are saved white, and the page says so.
+- The file is a JPG at quality 92 or the highest that fits under the maximum. When that is under the minimum, quality goes up to 100 first. If the file is still too small, which is normal for a 140 × 60 px signature, blank filler goes into a JPG comment, so the picture isn't enlarged or changed. The result says how much was added.
+- 1 KB counts as 1,024 bytes for the minimum and 1,000 bytes for the maximum, so the file passes forms that count either way.
+- The finished file is read back and checked against the preset: format, file size, pixel size and, for UPSC, the file name it requires (`photo.jpg` or `signature.jpg`).
+- Opens JPG, PNG, WebP, HEIC and AVIF where the browser can. HEIC falls back to libheif, the only download this tool can make. Saving strips photo metadata.
+
 ### Document Scanner
 
 Flattens tilted photos of paper, removes uneven lighting and shadows, and cleans up scanned PDF pages, one page or many at a time.
@@ -252,6 +271,7 @@ tools/image-target-size/       tool page, UI script and target size worker
 tools/image-converter/         tool page, UI script and convert worker
 tools/passport-photo-sheet/    tool page, UI script, size list, framing, sheet layout and decode worker
 tools/image-crop-rotate/       tool page and UI script (canvas only, no worker)
+tools/exam-photo/              tool page, UI script, form presets, frame geometry, JPG size and check helpers, HEIC worker
 tools/document-scanner/        tool page, UI script, scan worker, geometry/cleanup engine and PDF builder
 tools/image-metadata/          tool page, UI script and metadata parser (no worker)
 tools/extract-text/            tool page, UI script, OCR loader, Tesseract, photo mode and PDF text layer workers

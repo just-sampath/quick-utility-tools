@@ -179,6 +179,171 @@ await section("Crop drag keeps the chosen ratio", () => {
   check("dragging a crop edge or corner gives the size typing that width or height would", !broken, broken);
 });
 
+await section("Exam Photo and Signature", async () => {
+  const { PRESETS, presetFor, byteLimits, RULES_READ } = await importModule("tools/exam-photo/presets.js");
+  const { readJpeg, setDpi, addFiller, fitRange, checkFile } = await importModule("tools/exam-photo/jpeg.js");
+  const { place, zoomAt, coverScale, wholeScale, zoomRange, hasWhiteEdges, sliderToScale, scaleToSlider } = await importModule("tools/exam-photo/frame.js");
+
+  const numbers = Object.fromEntries(Object.entries(PRESETS).map(([k, p]) => [k, [p.width, p.height, p.minKB, p.maxKB].join()]));
+  check("presets hold the numbers read from the notices", JSON.stringify(numbers) === JSON.stringify({
+    "upsc-photo": "700,900,20,200", "upsc-signature": "480,480,20,100", "ssc-signature": "709,236,10,20", "bank-photo": "200,230,20,50", "bank-signature": "140,60,10,20",
+  }), JSON.stringify(numbers));
+  check("every preset links to an official notice", Boolean(RULES_READ) && Object.values(PRESETS).every((p) => p.sources.length && p.sources.every((s) => /^https:\/\/([a-z]+\.)*(upsconline\.nic\.in|ssc\.gov\.in|ibps\.in)\//.test(s.url))));
+  check("SSC has no photo preset", presetFor("ssc", "photo") === null);
+  const bank = byteLimits(PRESETS["bank-signature"]);
+  check("limits pass forms that count 1,000 or 1,024 bytes", bank.min === 10240 && bank.max === 20000);
+
+  const jpeg = (scan, width = 140, height = 60, jfif = true) => {
+    const header = jfif ? [0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0] : [];
+    const frame = [0xff, 0xc0, 0, 11, 8, height >> 8, height & 255, width >> 8, width & 255, 1, 1, 0x11, 0];
+    return Uint8Array.from([0xff, 0xd8, ...header, ...frame, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, ...new Array(scan).fill(0x55), 0xff, 0xd9]);
+  };
+  const small = jpeg(3000);
+  const info = readJpeg(small);
+  check("reads a JPG's pixel size", info.ok && info.width === 140 && info.height === 60 && info.dpi === 0);
+  check("a cut-off JPG fails the check", !readJpeg(small.subarray(0, 2000)).ok);
+  check("DPI is written into the JFIF header without changing the size", readJpeg(setDpi(small, 200)).dpi === 200 && setDpi(small, 200).length === small.length);
+  check("DPI is added when there is no JFIF header", readJpeg(setDpi(jpeg(100, 140, 60, false), 300)).dpi === 300);
+  let filled = "";
+  for (const target of [small.length + 1, small.length + 5, 10752, small.length + 65535, small.length + 65537, small.length + 65539, 200000]) {
+    const out = addFiller(small, target);
+    const read = readJpeg(out);
+    const same = Buffer.from(out.subarray(out.length - 3020)).equals(Buffer.from(small.subarray(small.length - 3020))) && Buffer.from(out.subarray(0, 20)).equals(Buffer.from(small.subarray(0, 20)));
+    if (!same || !read.ok || read.width !== 140 || out.length < target || out.length > target + 4 || read.filler !== out.length - small.length) filled ||= `${target} gave ${out.length}`;
+  }
+  check("filler reaches the size and leaves the picture data alone", !filled, filled);
+
+  const tried = [];
+  const encoder = (sizeAt) => async (quality) => {
+    tried.push(quality);
+    return jpeg(sizeAt(quality));
+  };
+  const inRange = (made, limits) => made.met && made.data.length >= limits.min && made.data.length <= limits.max;
+  const normal = await fitRange(encoder((q) => 160 * q), bank);
+  check("a file already in range is left at quality 92", inRange(normal, bank) && normal.quality === 92 && !normal.filler && tried.join() === "92");
+  const heavy = await fitRange(encoder((q) => 1000 * q), bank);
+  check("a heavy file drops quality to fit", inRange(heavy, bank) && heavy.quality < 92 && !heavy.filler);
+  const light = await fitRange(encoder((q) => (q > 92 ? 1500 * (q - 92) : 5000)), bank);
+  check("a light file goes up in quality before filler", inRange(light, bank) && light.quality > 92 && !light.filler);
+  const tiny = await fitRange(encoder((q) => 40 * q), bank);
+  check("a file too light at full quality gets filler, and says how much", inRange(tiny, bank) && tiny.quality === 100 && tiny.filler === tiny.data.length - tiny.plain && readJpeg(tiny.data).filler === tiny.filler, JSON.stringify({ q: tiny.quality, f: tiny.filler }));
+  const jump = await fitRange(encoder((q) => (q > 60 ? 30000 : 6000)), bank);
+  check("a jump over the range still lands inside it", inRange(jump, bank) && jump.quality === 60 && jump.filler > 0);
+  const never = await fitRange(encoder(() => 30000), bank);
+  check("a file that can't get under the maximum isn't passed", !never.met && !checkFile(never.data, PRESETS["bank-signature"], bank).size);
+  const good = checkFile(tiny.data, PRESETS["bank-signature"], bank);
+  check("the finished file is checked against the preset", good.format && good.size && good.dimensions && !checkFile(tiny.data, PRESETS["bank-photo"], bank).dimensions);
+
+  const out = { width: 140, height: 60 };
+  let loose = "";
+  for (const img of [{ width: 4000, height: 3000 }, { width: 900, height: 2400 }, { width: 140, height: 60 }]) {
+    for (const quarter of [0, 1, 2, 3]) {
+      for (const fine of [-20, -3.5, 0, 12]) {
+        const rad = ((quarter * 90 + fine) * Math.PI) / 180;
+        const cover = place({ x: 5000, y: -5000, scale: coverScale(img, out, rad), quarter, fine }, img, out);
+        const far = place({ ...cover, x: -9000, y: 9000, scale: cover.scale * 3 }, img, out);
+        for (const v of [cover, far]) {
+          const corners = [[-70, -30], [70, -30], [70, 30], [-70, 30]].map(([x, y]) => {
+            const dx = x - v.x;
+            const dy = y - v.y;
+            return [(dx * Math.cos(rad) + dy * Math.sin(rad)) / v.scale, (dy * Math.cos(rad) - dx * Math.sin(rad)) / v.scale];
+          });
+          if (hasWhiteEdges(v, img, out) || corners.some(([x, y]) => Math.abs(x) > img.width / 2 + 0.6 / v.scale || Math.abs(y) > img.height / 2 + 0.6 / v.scale)) loose ||= `${img.width}x${img.height} at ${quarter * 90 + fine}`;
+        }
+      }
+    }
+  }
+  check("dragging can't pull a covering picture off the frame", !loose, loose);
+  const photo = { width: 4000, height: 3000 };
+  const whole = place({ x: 0, y: 0, scale: 0, quarter: 0, fine: 0 }, photo, out);
+  check("zooming out stops when the whole picture shows, with white edges", Math.abs(whole.scale - wholeScale(photo, out, 0)) < 1e-9 && hasWhiteEdges(whole, photo, out));
+  const zooms = zoomRange(photo, out, 0);
+  check("the zoom slider maps both ways", [0, 37, 100].every((v) => Math.abs(scaleToSlider(sliderToScale(v, zooms), zooms) - v) < 1e-6));
+  const pinned = zoomAt({ x: 10, y: 5, scale: 1 }, 2, 30, 20);
+  check("zooming keeps the point under the fingers still", pinned.x === -10 && pinned.y === -10);
+
+  const document = fakePage(read("tools/exam-photo/index.html"));
+  const $ = (id) => document.getElementById(id);
+  Object.getPrototypeOf($("msg")).removeAttribute ??= function (name) { delete this.attrs[name]; };
+  let weight = 40;
+  const make = document.createElement;
+  document.createElement = (tag) => {
+    const el = make(tag);
+    if (tag === "canvas") {
+      el.toBlob = (done, type, q) => done(new Blob([jpeg(Math.round(weight * q * 100), el.width, el.height)], { type }));
+      el.getContext = () => new Proxy({}, { get: (t, k) => t[k] ?? (() => {}), set: () => true });
+    }
+    return el;
+  };
+  const restore = withGlobals({
+    document,
+    window: { addEventListener() {} },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    localStorage: { getItem: () => null, setItem() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    innerHeight: 800,
+    devicePixelRatio: 1,
+    ResizeObserver: class { observe() {} },
+    MutationObserver: class { observe() {} },
+    requestAnimationFrame: (fn) => (fn(), 0),
+    createImageBitmap: async (f) => {
+      if (f.name === "broken.jpg") throw new Error("no");
+      return { width: 1600, height: 1200, close() {} };
+    },
+  });
+  try {
+    const until = async (done) => {
+      for (let i = 0; i < 400 && !done(); i++) await new Promise((r) => setTimeout(r, 5));
+      return done();
+    };
+    const pick = (name, value) => {
+      const radios = document.querySelectorAll(`input[name="${name}"]`);
+      for (const r of radios) r.checked = r.value === value;
+      radios.find((r) => r.checked).fire("change");
+    };
+    const add = async (name) => {
+      $("fileInput").files = [new File([jpeg(50)], name, { type: "image/jpeg" })];
+      $("fileInput").fire("change");
+      await until(() => !/Opening/.test($("msg").textContent) || $("msg").hidden);
+    };
+    const made = async () => {
+      $("makeBtn").click();
+      await until(() => !$("makeBtn").disabled);
+      return $("checks").children.map((li) => li.dataset.ok).join();
+    };
+    await importModule("tools/exam-photo/app.js");
+    check("the page opens on the UPSC photo rule with its source", $("ruleSize").textContent === "20 to 200 KB" && $("ruleSources").textContent.includes(RULES_READ) && $("options").hidden);
+    await add("broken.jpg");
+    check("an unreadable picture gets a message", /Couldn't read/.test($("msg").textContent) && $("stage").hidden, $("msg").textContent);
+    await add("me.jpg");
+    check("a picture opens in the frame", !$("stage").hidden && !$("options").hidden && $("dropzone").hidden && $("frameFlag").hidden);
+    check("a UPSC photo passes with the name UPSC requires", (await made()) === "true,true,true,true" && $("downloadBtn").getAttribute("download") === "photo.jpg" && !$("resultNote").hidden, $("checks").textContent);
+    pick("form", "bank");
+    check("changing the form clears the old file", $("result").hidden && $("downloadBtn").getAttribute("href") === null && $("rulePixels").textContent === "200 × 230 px");
+    check("a bank photo passes and says filler was added", (await made()) === "true,true,true" && /blank filler/.test($("resultNote").textContent) && $("downloadBtn").getAttribute("download") === "me_photo.jpg", $("checks").textContent);
+    pick("form", "ssc");
+    check("SSC photo explains the live capture instead", !$("liveNote").hidden && $("stage").hidden && $("options").hidden && $("dropzone").hidden && $("rules").hidden);
+    $("toSignatureBtn").click();
+    check("its button goes to the signature", $("liveNote").hidden && !$("stage").hidden && $("rulePixels").textContent === "709 × 236 px" && (await made()) === "true,true,true");
+    pick("form", "custom");
+    check("Custom starts from the last form", $("customWidth").value === "709" && $("customMax").value === "20" && !$("customFields").hidden && (await made()) === "true,true,true");
+    $("customMin").value = "20";
+    $("customMin").fire("input");
+    check("a minimum at the maximum is refused", /3% above/.test($("msg").textContent) && $("result").hidden);
+    $("makeBtn").click();
+    check("no file is made from limits that can't work", $("result").hidden && /3% above/.test($("msg").textContent));
+    $("customMin").value = "";
+    $("customMax").value = "1";
+    $("customMax").fire("input");
+    weight = 4000;
+    check("a file over the maximum isn't called ready", (await made()) === "true,false,true" && /doesn't fit/.test($("resultTitle").textContent) && !$("resultFlag").hidden, $("checks").textContent);
+    $("wholeBtn").click();
+    check("white edges are flagged", !$("frameFlag").hidden && /white/.test($("frameFlag").textContent));
+  } finally {
+    restore();
+  }
+});
+
 await section("Settings lock while a tool works", () => {
   for (const [tool, el] of [["images-to-pdf", "options"], ["pdf-size-reducer", "options"], ["pdf-target-size", "options"], ["pdf-password-adder", "form"], ["pdf-metadata-editor", "metaWrap"]]) {
     check(`${tool} locks its settings while it works`, read(`tools/${tool}/app.js`).includes(`${el}.inert = on;`));
