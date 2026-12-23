@@ -23,14 +23,17 @@ export function initTheme(button) {
   });
 }
 
-export function formatBytes(n, kilo = 1024) {
+export function formatBytes(n, kilo = 1024, limit = 0) {
   if (n < kilo) return n + " B";
-  if (n < kilo ** 2) return (n / kilo).toFixed(1) + " KB";
-  if (n < kilo ** 3) return (n / kilo ** 2).toFixed(1) + " MB";
-  return (n / kilo ** 3).toFixed(2) + " GB";
+  const power = n < kilo ** 2 ? 1 : n < kilo ** 3 ? 2 : 3;
+  const unit = kilo ** power;
+  let digits = power === 3 ? 2 : 1;
+  const shown = () => (n / unit).toFixed(digits);
+  while (Math.sign(Math.round(shown() * unit) - limit) !== Math.sign(n - limit)) digits++;
+  return `${shown()} ${["KB", "MB", "GB"][power - 1]}`;
 }
 
-export const formatDecimalBytes = (n) => formatBytes(n, 1000);
+export const formatDecimalBytes = (n, limit) => formatBytes(n, 1000, limit);
 
 const ICONS = {
   spinner: '<span class="spinner" aria-hidden="true"></span>',
