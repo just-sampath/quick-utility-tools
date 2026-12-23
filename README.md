@@ -85,6 +85,20 @@ Combines PDFs, splits one into several files, or extracts pages into a new PDF. 
 - A PDF that needs a password to open asks for it in its own row. The output is not password protected.
 - Uses the same qpdf engine as the other PDF tools (`--empty --pages`), fetched from jsDelivr the first time you run a job.
 
+### PDF Form Filler
+
+Fills in a fillable PDF on its own pages and saves a copy with the answers in place.
+
+- Text boxes (one line, several lines, one character per cell), tick boxes, radio buttons, dropdowns and lists all work, with the form's length limits, alignment, font size and color. Read-only boxes stay as they are, and required boxes that are still empty are pointed out.
+- On a phone or tablet, tapping a box opens it in a bar at the top with **Previous** and **Next** buttons. On a computer you type straight into the page.
+- The saved copy stays a normal form that can be edited again. **Lock the answers** makes them part of the page instead and removes the form, empty signature boxes included.
+- Every answer is drawn into the file, so it shows in readers that don't draw forms themselves. Text that the standard PDF fonts can't show (Telugu, Hindi, ₹ and so on) is drawn by the browser and stored as a 300 DPI picture. The typed text is stored in the form as well.
+- Scripts inside a form never run. A total that a script would work out is opened for typing, and the page says so.
+- The page says when a PDF has no boxes to fill in, when it is a dynamic XFA form that only Adobe software opens, and when it already has a digital signature that saving would make invalid. A form that carries both kinds of data keeps the normal one and drops the XFA copy.
+- Boxes that hide what's typed, file pickers and signature boxes are left alone.
+- A PDF that needs a password to open asks for it first, and the saved copy keeps it.
+- Uses qpdf to read and save the form and PDF.js to draw the pages, both fetched from jsDelivr when you open a file.
+
 ### PDF Page Organizer
 
 Reorders, rotates and deletes the pages of a PDF. Pages are copied as they are, so text stays selectable and images stay original.
@@ -310,6 +324,7 @@ tools/pdf-to-images/           tool page and UI script (pdf.js on the page, no w
 tools/pdf-image-extractor/     tool page, UI script and image extract worker
 tools/bank-statement/          tool page, UI script, statement parser and balance check, Excel and CSV writer
 tools/pdf-merge-split/         tool page, UI script and merge/split worker
+tools/pdf-form-filler/         tool page, UI script, form view, text layout and form worker
 tools/pdf-page-organizer/      tool page, UI script and organize worker
 tools/pdf-sign/                tool page, UI script, signing worker, and ink, paper removal and placement helpers
 tools/pdf-metadata-editor/     tool page, UI script and metadata worker
