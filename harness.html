@@ -1,5 +1,5 @@
 <!doctype html><meta charset="utf-8"><title>Test page</title>
-<style>body{margin:0;font:14px system-ui;background:#fff}#bar{padding:6px;display:flex;gap:6px;flex-wrap:wrap}iframe{border:0;display:block}pre{white-space:pre-wrap;margin:6px}canvas{display:block;border:1px solid #ccc;margin:6px}</style>
+<style>[hidden]{display:none!important}body{margin:0;font:14px system-ui;background:#fff}#bar{padding:6px;display:flex;gap:6px;flex-wrap:wrap}iframe{border:0;display:block}pre{white-space:pre-wrap;margin:6px}canvas{display:block;border:1px solid #ccc;margin:6px}</style>
 <div id="bar"></div><iframe id="f"></iframe><pre id="log"></pre><div id="out"></div>
 <script type="module">
 const Q=new URLSearchParams(location.search);const base=location.pathname.split("/").slice(0,3).join("/");
@@ -38,7 +38,7 @@ const idle=async()=>{await wait(150);const t=performance.now();let ticks=0,last=
 let pdf=null;
 async function show(n=1,scale=1.3,ask=[]){const bytes=new Uint8Array(await(await fetch(D().getElementById("downloadBtn").href)).arrayBuffer());pdf??=await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/pdf.min.mjs");pdf.GlobalWorkerOptions.workerSrc="https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/pdf.worker.min.mjs";const d=await pdf.getDocument({data:bytes}).promise;const o=document.getElementById("out");o.replaceChildren();for(let i=1;i<=Math.min(n,d.numPages);i++){const p=await d.getPage(i);if(i===1||i===2)log((await p.getTextContent()).items.map(t=>t.str+(t.hasEOL?"\n":"")).join(""));const v=p.getViewport({scale});const c=document.createElement("canvas");c.width=v.width;c.height=v.height;await p.render({canvasContext:c.getContext("2d"),viewport:v}).promise;o.append(c)}}
 const go={
- async load(){give(new W.File([await deflateZip([{name:"WhatsApp Chat with Araku weekend 🏞️.txt",text:A},{name:"IMG-20261005-WA0003.jpg",bytes:await pic("Araku",200)},{name:"IMG-20261017-WA0011.jpg",bytes:await pic("Sunset",20,900,1200)},{name:"PTT-20261005-WA0004.opus",text:"x"},{name:"broken.jpg",text:"not a picture"}])],"WhatsApp Chat with Araku weekend 🏞️.zip"));await idle();status()},
+ async load(){give(new W.File([await deflateZip([{name:"WhatsApp Chat with Araku weekend 🏞️.txt",text:Q.has("clean")?A.replace(/.*broken.jpg.*\n/,""):A},{name:"IMG-20261005-WA0003.jpg",bytes:await pic("Araku",200)},{name:"IMG-20261017-WA0011.jpg",bytes:await pic("Sunset",20,900,1200)},{name:"PTT-20261005-WA0004.opus",text:"x"},{name:"broken.jpg",text:"not a picture"}])],"WhatsApp Chat with Araku weekend 🏞️.zip"));await idle();status()},
  async make(){D().getElementById("makeBtn").click();log("made in "+await idle());status()},
  async pdf(){await show(2,+Q.get('scale')||1.3)},async month(){const r=D().querySelector('input[value=mdy]');r.click();status();D().getElementById('makeBtn').click();await idle();status()},async range(){const i=D().getElementById('fromInput');i.value='2026-10-17';i.dispatchEvent(new W.Event('change'));status();D().getElementById('makeBtn').click();await idle();status()},
  async unclear(){const t=`[03/04/26, 9:30:02\u202fPM] Ravi: \u200eMessages and calls are end-to-end encrypted.\n[03/04/26, 9:31:02\u202fPM] Ravi: hello\n[03/05/26, 9:32:02\u202fPM] Asha: \u200eimage omitted\n[03/06/26, 9:33:02\u202fPM] Asha: ok`;give(new W.File([await deflateZip([{name:"_chat.txt",text:t}])],"WhatsApp Chat - Ravi.zip"));await idle();status()},
@@ -48,6 +48,6 @@ const go={
 };
 for(const k in go){const b=document.createElement("button");b.textContent=k;b.onclick=()=>go[k]().catch(e=>log("ERR "+(e.stack||e)));document.getElementById("bar").append(b)}
 for(const k of (Q.get("do")||"").split(",").filter(Boolean)){await go[k]().catch(e=>log("ERR "+(e.stack||e)))}
-if(Q.get("top"))f.contentWindow.scrollTo(0,+Q.get("top"));if(Q.get("only")==="pdf"){f.hidden=true;f.style.display="none";document.getElementById("log").hidden=true;document.getElementById("out").style.display="flex"}
-log("ready");document.title="ready";
+if(Q.has("top"))f.contentWindow.scrollTo(0,+Q.get("top"));if(Q.get("bar")==="0")document.getElementById("log").hidden=true;if(Q.get("only")==="pdf"){f.hidden=true;f.style.display="none";document.getElementById("log").hidden=true;document.getElementById("out").style.display="flex"}
+if(Q.get("bar")!=="0")log("ready");document.title="ready";
 </script>
