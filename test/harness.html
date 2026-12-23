@@ -22,7 +22,8 @@ async function draw({done=true}={}){synth();$("addBtn").click();await nap(200);c
 async function photo({done=true}={}){$("addBtn").click();await nap(100);D.querySelector('input[value="picture"]').click();give("pictureInput","photo","photo.jpg","image/jpeg");await until(()=>!$("pictureEdit").hidden,"picture");if(done){$("makerDone").click();await until(()=>!$("maker").open,"dialog closed");await nap(50)}}
 const mark=()=>D.querySelector(".sg-mark.is-selected");
 async function move(dx,dy,sel){synth();const el=mark();const t=sel?el.querySelector(sel):el;const b=t.getBoundingClientRect();const x=b.left+b.width/2,y=b.top+b.height/2;ev(t,"pointerdown",x,y);for(let i=1;i<=8;i++){ev(el,"pointermove",x+dx*i/8,y+dy*i/8);await nap(8)}ev(el,"pointerup",x+dx,y+dy)}
-async function put(fx,fy,fw){const s=$("sheet").getBoundingClientRect();if(fw){const b=mark().getBoundingClientRect();await move((fw*s.width-b.width),(fw*s.width-b.width)*b.height/b.width,".sg-corner")}const b=mark().getBoundingClientRect();await move(s.left+fx*s.width-b.left,s.top+fy*s.height-b.top)}
+async function put(fx,fy,fw){for(let k=0;k<4;k++){const m=mark(),t=$("sheet").getBoundingClientRect();W.scrollBy(0,t.top+(fy+.05)*t.height-W.innerHeight/2);await nap(60);await put1(fx,fy,k<2?fw:0)}}
+async function put1(fx,fy,fw){const s=$("sheet").getBoundingClientRect();if(fw){const b=mark().getBoundingClientRect();await move((fw*s.width-b.width),(fw*s.width-b.width)*b.height/b.width,".sg-corner")}const b=mark().getBoundingClientRect();await move(s.left+fx*s.width-b.left,s.top+fy*s.height-b.top)}
 const rel=()=>{const s=$("sheet").getBoundingClientRect();return[...D.querySelectorAll(".sg-mark")].map(m=>{const b=m.getBoundingClientRect();return[(b.left-s.left)/s.width,(b.top-s.top)/s.height,b.width/s.width,b.height/s.height]})};
 async function save(){$("saveBtn").click();await until(()=>!$("result").hidden||!D.getElementById("msg").hidden&&!D.querySelector("#msg .spinner"),"result");if($("result").hidden)throw new Error($("msg").textContent);return new Uint8Array(await(await fetch($("downloadBtn").href)).arrayBuffer())}
 const lib=await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/pdf.min.mjs");lib.GlobalWorkerOptions.workerSrc="https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/pdf.worker.min.mjs";
@@ -44,9 +45,11 @@ const runs={
  async saved(){await runs.placed();await save();await nap(400);W.scrollTo(0,0)},
  async locked(){load("locked");await until(()=>!$("passwordBlock").hidden,"password form")},
  async none(){},
+ async cover(){load("fields");await ready();await draw();await put(.25,.77,.4);await verify("fields",{1:rel()})},
+ async hold(){load("agreement");await ready();await draw();W.scrollTo(0,250)},
 };
 for(const n of Object.keys(runs)){const b=document.createElement("button");b.textContent=n;b.onclick=()=>go2(n);document.getElementById("bar").append(b)}
-async function go2(n){try{await runs[n]()}catch(e){log("FAILED "+(e.stack||e))}log(`${n} done; page errors: ${errors.length?errors.join("; "):"none"}`);const de=D.documentElement;log(`width ${de.clientWidth}, content ${de.scrollWidth}`);if(P.has("y"))W.scrollTo(0,+P.get("y"))}
+async function go2(n){try{await runs[n]()}catch(e){log("FAILED "+(e.stack||e))}log(`${n} done; page errors: ${errors.length?errors.join("; "):"none"}`);const de=D.documentElement;log(`width ${de.clientWidth}, content ${de.scrollWidth}`);if(P.has("foot"))W.scrollTo(0,1e5);if(P.has("y"))W.scrollTo(0,+P.get("y"))}
 if(P.has("bare")){document.getElementById("bar").hidden=true;document.getElementById("bar").style.display="none";document.getElementById("log").style.display="none"}
 if(P.has("run"))go2(P.get("run"));
 </script>
