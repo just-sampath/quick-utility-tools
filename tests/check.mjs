@@ -119,6 +119,70 @@ await section("Pages", () => {
   }
 });
 
+await section("Home page and tool lists", () => {
+  const home = read("index.html");
+  const readme = read("README.md");
+  const agents = read("AGENTS.md");
+  const tools = fs.readdirSync(path.join(ROOT, "tools")).sort();
+  const same = (a, b) => [...a].sort().join() === [...b].sort().join();
+  const names = (text) => [...text.matchAll(/`([a-z-]+)`/g)].map((m) => m[1]).filter((name) => tools.includes(name));
+  const groups = [...home.matchAll(/<section class="tool-group"[\s\S]*?<\/section>/g)].map(([html]) => ({
+    title: /class="group-title">([^<]+?) </.exec(html)[1],
+    count: Number(/section-count">(\d+)</.exec(html)[1]),
+    cards: [...html.matchAll(/<a class="tool-link" href="\.\/tools\/([^/]+)\/index\.html" data-category="(\w+)"[\s\S]*?tool-link-name">([^<]+)/g)].map((m) => ({ tool: m[1], category: m[2], name: m[3].trim().replace("&amp;", "and") })),
+  }));
+  const cards = groups.flatMap((g) => g.cards);
+  check("every tool has one card on the home page", same(cards.map((c) => c.tool), tools), tools.filter((t) => cards.filter((c) => c.tool === t).length !== 1).join());
+  for (const g of groups) check(`the ${g.title} count is right before scripts run`, g.count === g.cards.length, `${g.count} written, ${g.cards.length} cards`);
+  for (const filter of ["all", "pdf", "image"]) {
+    const written = Number(new RegExp(`data-filter="${filter}"[\\s\\S]*?pill-count">(\\d+)<`).exec(home)[1]);
+    const real = cards.filter((c) => filter === "all" || c.category === filter).length;
+    check(`the ${filter} filter count is right before scripts run`, written === real, `${written} written, ${real} cards`);
+  }
+  const [pdfPart, imagePart] = readme.slice(readme.indexOf("## PDF tools"), readme.indexOf("## Run locally")).split("## Image tools").map((part) => [...part.matchAll(/^### (.+)$/gm)].map((m) => m[1]));
+  const order = [...pdfPart, ...imagePart];
+  check("every card has its README section", same(cards.map((c) => c.name), order), cards.map((c) => c.name).filter((n) => !order.includes(n)).join());
+  check("cards and README agree on PDF and image tools", cards.every((c) => (c.category === "pdf" ? pdfPart : imagePart).includes(c.name)), cards.filter((c) => !(c.category === "pdf" ? pdfPart : imagePart).includes(c.name)).map((c) => c.name).join());
+  for (const g of groups) {
+    const at = g.cards.map((c) => order.indexOf(c.name));
+    check(`the ${g.title} cards follow the README order`, at.every((n, i) => !i || n > at[i - 1]), g.cards.map((c) => c.name).join(", "));
+  }
+  const shared = [...walk("assets/js", ".js"), ...walk("tests", ".mjs")].map((f) => f.split(path.sep).join("/"));
+  const missing = [...tools.map((t) => `tools/${t}/`), ...shared].filter((p) => !new RegExp(`^${p.replace(/[.]/g, "\\.")} `, "m").test(readme));
+  check("the README layout lists every tool and shared script", !missing.length, missing.join());
+  const inAgents = [...walk("assets/js", ".js"), ...walk("core", ".js")].map((f) => f.split(path.sep).join("/")).filter((f) => !new RegExp(`^${f.replace(/[.]/g, "\\.")} `, "m").test(agents));
+  check("AGENTS.md lists every shared script", !inAgents.length, inAgents.join());
+  const line = (start) => agents.split("\n").find((l) => l.trimStart().startsWith(start)) || "";
+  const runsOn = names(line("- What each tool runs on."));
+  check("AGENTS.md says what every tool runs on", tools.every((t) => runsOn.includes(t)), tools.filter((t) => !runsOn.includes(t)).join());
+  const importers = (file) => tools.filter((t) => staticImports(path.join("tools", t, "app.js")).has(path.normalize(file)));
+  for (const [what, text, file] of [
+    ["createPdfFileTool", line("- `createPdfFileTool("), "core/pdf/single-file.js"],
+    ["createFileList", line("- `createFileList("), "core/image/file-list.js"],
+    ["pdf.js", line("- pdf.js (`pdfjs-dist`").split("through `assets")[0], "assets/js/pdfjs.js"],
+  ]) {
+    const listed = new Set(names(what === "pdf.js" ? text : text.split("It owns")[0]));
+    const real = importers(file);
+    check(`AGENTS.md lists the tools that use ${what}`, same(listed, real), `missing ${real.filter((t) => !listed.has(t)).join() || "none"}; extra ${[...listed].filter((t) => !real.includes(t)).join() || "none"}`);
+  }
+});
+
+await section("Shared styles and page leftovers", () => {
+  const css = read("assets/css/style.css");
+  const body = css.slice(css.indexOf("\n* {"));
+  const raw = [...body.matchAll(/^.*(?:#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\().*$/gim)].map((m) => m[0].trim());
+  check("colors come only from the custom properties at the top", css.includes("\n* {") && !raw.length, raw.join(" | "));
+  const known = new Set([...css.matchAll(/^\s*(--[\w-]+):/gm)].map((m) => m[1]));
+  const unknown = [...css.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]).filter((name) => !known.has(name) && !scripts.some((f) => read(f).includes(name)));
+  check("every custom property in use is defined", !unknown.length, [...new Set(unknown)].join());
+  for (const rel of pages.slice(1)) {
+    const html = read(rel);
+    const js = [...localImports(path.join(path.dirname(rel), "app.js"), new Set())].map(read).join("\n");
+    const unused = [...html.matchAll(/<template id="([^"]+)"/g)].map((m) => m[1]).filter((id) => !js.includes(`"${id}"`));
+    check(`${rel} has no unused templates`, !unused.length, unused.join());
+  }
+});
+
 await section("CDN pins", () => {
   for (const rel of scripts) {
     for (const m of read(rel).matchAll(/cdn\.jsdelivr\.net\/npm\/((?:@[^/@"]+\/)?[^/@"]+)(@[^/"]*)?/g)) {
@@ -341,12 +405,6 @@ await section("Exam Photo and Signature", async () => {
     check("white edges are flagged", !$("frameFlag").hidden && /white/.test($("frameFlag").textContent));
   } finally {
     restore();
-  }
-});
-
-await section("Settings lock while a tool works", () => {
-  for (const [tool, el] of [["images-to-pdf", "options"], ["pdf-size-reducer", "options"], ["pdf-target-size", "options"], ["pdf-password-adder", "form"], ["pdf-metadata-editor", "metaWrap"]]) {
-    check(`${tool} locks its settings while it works`, read(`tools/${tool}/app.js`).includes(`${el}.inert = on;`));
   }
 });
 
@@ -3460,6 +3518,43 @@ await section("WhatsApp chat page headers", async () => {
     }
   }
   check("a long title is cut between emoji, never inside one", !cut, cut);
+});
+
+await section("Settings lock while a tool works", async () => {
+  const pdf = rawPdf(["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Count 1 /Kids [3 0 R] >>", "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>"]);
+  const photo = [fixture("exif.jpg"), "photo.jpg", "image/jpeg"];
+  for (const [tool, settings, file, start] of [
+    ["images-to-pdf", "options", photo, ({ $ }) => $("convertBtn").click()],
+    ["image-converter", "options", photo, ({ $ }) => $("convertBtn").click()],
+    ["pdf-size-reducer", "options", [pdf], ({ $ }) => $("compressBtn").click()],
+    ["pdf-target-size", "options", [new Uint8Array([...pdf, ...new Uint8Array(200000)])], ({ $, type }) => (type($("targetInput"), "100"), $("compressBtn").click())],
+    ["pdf-password-adder", "passwordBlock", [pdf], ({ $, type }) => (type($("passwordInput"), "secret"), type($("confirmInput"), "secret"), $("passwordBlock").fire("submit"))],
+    ["pdf-metadata-editor", "metaWrap", [pdf], ({ $ }) => $("stripBtn").click()],
+  ]) {
+    let answer = null;
+    await onToolPage(tool, null, async (page) => {
+      const { $, until } = page;
+      await page.pick(...file);
+      await until(() => !$(settings).hidden);
+      const before = !$(settings).hidden && !$(settings).inert;
+      start(page);
+      const started = await until(() => answer);
+      const during = $(settings).inert;
+      answer?.();
+      await until(() => !$(settings).inert);
+      check(`${tool} locks its settings while it works and unlocks them after`, before && started && during && !$(settings).inert, JSON.stringify({ before, started: Boolean(started), during, after: $(settings).inert, said: page.said() }));
+    }, {
+      createImageBitmap: async () => { throw new Error("no preview"); },
+      OffscreenCanvas: class {},
+      Worker: class {
+        postMessage({ id, op }) {
+          if (op === "read" || op === "check") setTimeout(() => this.onmessage({ data: { id, ok: true, fields: new Proxy({}, { get: () => "" }), hasInfo: true } }), 0);
+          else answer = () => this.onmessage({ data: { id, ok: false, fatal: "stopped", error: "crashed" } });
+        }
+        terminate() {}
+      },
+    });
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
