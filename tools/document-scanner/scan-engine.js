@@ -704,20 +704,25 @@ export function detectCorners(rgba, width, height) {
 const BG_SIDE = 180;
 const SOLID_DARK = 100;
 
-function fillFromPaper(map, isPaper, w, h) {
+function fillFromPaper(map, isPaper, w, h, fallback) {
   const weight = new Float32Array(w * h);
   const value = new Float32Array(w * h);
   const out = new Float32Array(map);
   let missing = 0;
+  let paperSum = 0;
+  let paperCount = 0;
   for (let i = 0; i < map.length; i++) {
     if (isPaper[i]) {
       weight[i] = 1;
       value[i] = map[i];
+      paperSum += map[i];
+      paperCount++;
     } else {
       out[i] = -1;
       missing++;
     }
   }
+  if (!paperCount) return new Float32Array(fallback);
   for (let r = 3; missing && r < Math.max(w, h) * 2; r *= 2) {
     const near = boxBlur(value, w, h, r, 1);
     const seen = boxBlur(weight, w, h, r, 1);
@@ -727,6 +732,10 @@ function fillFromPaper(map, isPaper, w, h) {
         missing--;
       }
     }
+  }
+  if (missing) {
+    const mean = paperSum / paperCount;
+    for (let i = 0; i < out.length; i++) if (out[i] < 0) out[i] = mean;
   }
   return out;
 }
@@ -816,7 +825,12 @@ function estimateBackground(rgba, width, height) {
   const rBlur = Math.max(4, Math.round(Math.min(bw, bh) * 0.06));
   const lifted = channels.map((c) => maxFilter(c, bw, bh, rMax));
   const paper = findPaper(lifted, bw, bh);
-  const maps = lifted.map((c) => boxBlur(fillFromPaper(c, paper, bw, bh), bw, bh, rBlur, 2));
+  let fallback = null;
+  if (!paper.some(Boolean)) {
+    fallback = new Float32Array(bw * bh);
+    for (let i = 0; i < fallback.length; i++) fallback[i] = Math.max(lifted[0][i], lifted[1][i], lifted[2][i]);
+  }
+  const maps = lifted.map((c) => boxBlur(fillFromPaper(c, paper, bw, bh, fallback), bw, bh, rBlur, 2));
   return { maps, bw, bh };
 }
 
