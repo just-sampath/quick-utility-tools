@@ -2668,6 +2668,28 @@ await section("Document Scanner engine", async () => {
   };
   const [small, large] = [inkShare(700), inkShare(2100)];
   check("Black & white looks the same in the preview and the full-size file", Math.abs(small - large) < 0.03, `${small.toFixed(3)} and ${large.toFixed(3)}`);
+
+  const twoColor = paint(160, 120, (x) => (x < 80 ? [200, 10, 10] : [10, 110, 10]));
+  const twoColorGray = at(enhanceScan(twoColor, 160, 120, { mode: "gray", strength: 50 }), 160, 30, 60);
+  const twoColorClean = at(enhanceScan(twoColor, 160, 120, { mode: "color", strength: 50 }), 160, 30, 60);
+  check(
+    "a colored page with no neutral paper doesn't wash out to white",
+    twoColorGray[0] < 120 && twoColorClean[0] > 200 && twoColorClean[1] < 20,
+    JSON.stringify({ twoColorGray, twoColorClean }),
+  );
+
+  const sparsePaper = paint(160, 120, (x, y) => {
+    if (x < 8 && y < 8) return [240, 240, 240];
+    if (x < 54) return [160, 10, 10];
+    return x < 107 ? [10, 85, 10] : [10, 10, 240];
+  });
+  const sparseGray = at(enhanceScan(sparsePaper, 160, 120, { mode: "gray", strength: 50 }), 160, 140, 100);
+  const sparseClean = at(enhanceScan(sparsePaper, 160, 120, { mode: "color", strength: 50 }), 160, 140, 100);
+  check(
+    "a colored page with very little white paper keeps its far side intact",
+    sparseGray[0] < 60 && sparseClean[2] > 200 && sparseClean[0] < 20,
+    JSON.stringify({ sparseGray, sparseClean }),
+  );
 });
 
 await section("Document Scanner PDF", async () => {
@@ -2968,6 +2990,34 @@ await section("Document Scanner page", async () => {
 
     $("clearBtn").click();
     check("Clear all goes back to the start", !$("dropzone").hidden && $("stage").hidden && !$("cameraStart").hidden);
+
+    const previewView = document.querySelectorAll('input[name="viewMode"]').find((r) => r.value === "preview");
+    for (const r of document.querySelectorAll('input[name="viewMode"]')) r.checked = r === previewView;
+    previewView.fire("change");
+    jobs.length = 0;
+    await add(jpeg("p1.jpg"), jpeg("p2.jpg"), jpeg("p3.jpg"), jpeg("p4.jpg"), jpeg("p5.jpg"));
+    const waitPreview = async (count) => {
+      await until(() => jobs.filter((j) => j.action === "renderPreview").length >= count);
+      await new Promise((r) => setTimeout(r, 15));
+    };
+    await waitPreview(1);
+    $("pageStrip").children[1].click();
+    await waitPreview(2);
+    $("pageStrip").children[2].click();
+    await waitPreview(3);
+    $("pageStrip").children[3].click();
+    await waitPreview(4);
+    $("deletePageBtn").click();
+    await waitPreview(5);
+    jobs.length = 0;
+    $("pageStrip").children[0].click();
+    await new Promise((r) => setTimeout(r, 25));
+    check(
+      "deleting a page frees its open-page cache slot",
+      jobs.filter((j) => j.action === "renderPreview").length === 0,
+      JSON.stringify(jobs.map((j) => j.action)),
+    );
+    $("clearBtn").click();
   } finally {
     restore();
   }

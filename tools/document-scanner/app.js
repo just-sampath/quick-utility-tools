@@ -216,6 +216,7 @@ function closePage(page) {
 
 function freePage(page) {
   closePage(page);
+  openIds = openIds.filter((id) => id !== page.id);
   if (page.thumbUrl) URL.revokeObjectURL(page.thumbUrl);
   releasePdfRef(page.pdfDoc);
 }
