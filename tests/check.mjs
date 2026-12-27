@@ -943,14 +943,19 @@ await section("QR code maker", async () => {
   check("invisible characters are shown", showHidden("a\u202eb\u0000\n") === "a[U+202E]b[U+0000]\n");
   const upi = describe("upi://pay?pa=shop@bank&pn=My%20Shop&am=250");
   check("a UPI code shows who is paid and how much", upi.rows.map((r) => r[1]).join() === "shop@bank,My Shop,₹250" && upi.flags.length === 1);
+  check("UPI amounts read with Indian commas, odd ones as written", describe("upi://pay?pa=a@b&pn=A&am=150000.50").rows[2][1] === "₹1,50,000.50" && describe("upi://pay?pa=a@b&pn=A&am=-5").rows[2][1] === "-5");
+  check("scanned UPI amounts normalize leading zeros, single decimals, non-INR cu, missing ? and #fragments", describe("upi://pay?pa=a@b&pn=A&am=0100").rows[2][1] === "₹100" && describe("upi://pay?pa=a@b&pn=A&am=250.5").rows[2][1] === "₹250.50" && describe("upi://pay?pa=a@b&pn=A&am=250.0").rows[2][1] === "₹250" && describe("upi://pay?pa=a@b&pn=A&am=25&cu=USD").rows[2][1] === "USD 25" && describe("upi://pay&pa=a@b").rows.length === 0 && describe("upi://pay?pa=a@b&pn=Shop#frag").rows[1][1] === "Shop");
   const made = upiText({ id: " shop.1@okaxis ", name: "  Ravi   & Sons ", amount: "₹1,499.5", note: "Rent #3" });
   check("a UPI code keeps the ID as typed, encodes the rest and fixes paise", made.text === "upi://pay?pa=shop.1@okaxis&pn=Ravi%20%26%20Sons&am=1499.50&cu=INR&tn=Rent%20%233", made.text);
-  check("what a made UPI code holds reads back the same", describe(made.text).rows.map((r) => r[1]).join("|") === "shop.1@okaxis|Ravi & Sons|₹1499.50|Rent #3");
+  check("what a made UPI code holds reads back the same", describe(made.text).rows.map((r) => r[1]).join("|") === "shop.1@okaxis|Ravi & Sons|₹1,499.50|Rent #3");
+  check("invisible characters are left out of a UPI name and note", upiText({ id: "a@ybl", name: "\u200eAsha\u202e", amount: "", note: "\u200bRent" }).text === "upi://pay?pa=a@ybl&pn=Asha&cu=INR&tn=Rent");
+  check("zero-width marks are stripped from a UPI ID, bidi overrides are refused", upiText({ id: "\u200e9876543210@ybl", name: "Asha", amount: "", note: "" }).text === "upi://pay?pa=9876543210@ybl&pn=Asha&cu=INR" && Boolean(upiText({ id: "\u202e9876543210@ybl", name: "Asha", amount: "", note: "" }).error));
+  check("joiners that Indian scripts need are kept in a UPI name", describe(upiText({ id: "a@ybl", name: "క్\u200cష", amount: "", note: "" }).text).rows[1][1] === "క్\u200cష");
   check("a UPI code without an amount leaves it to the payer", upiText({ id: "9876543210@ybl", name: "Asha", amount: " ", note: "" }).text === "upi://pay?pa=9876543210@ybl&pn=Asha&cu=INR");
   check("a UPI name in Telugu survives", describe(upiText({ id: "a@ybl", name: "రవి", amount: "", note: "" }).text).rows[1][1] === "రవి");
-  check("amounts are written with two decimals", ["250", "Rs. 250", "1,00,000", ".5", "007.10", "12."].map((t) => upiAmount(t).value).join() === "250.00,250.00,100000.00,0.50,7.10,12.00");
-  check("wrong amounts are refused", ["0", "0.00", "-5", "1.234", "12a", "1e5", "1234567890"].every((t) => upiAmount(t).error));
-  check("wrong UPI IDs, missing names and long notes are refused", ["", "9876543210", "a b@ybl", "a@", "@ybl", "a@b", "a@1bank", "a@ok.axis"].every((id) => upiText({ id, name: "A", amount: "", note: "" }).error) && upiText({ id: "a@ybl", name: " ", amount: "", note: "" }).error && upiText({ id: "a@ybl", name: "A", amount: "", note: "x".repeat(51) }).error);
+  check("amounts are written with two decimals", ["250", "Rs. 250", "INR 250", "1,00,000", ".5", "007.10", "12.", "\u200e500"].map((t) => upiAmount(t).value).join() === "250.00,250.00,250.00,100000.00,0.50,7.10,12.00,500.00");
+  check("wrong amounts are refused", ["₹", "Rs.", "Rs", "INR", ",", "2₹50", "0", "0.00", "-5", "1.234", "12a", "1e5", "1234567890"].every((t) => upiAmount(t).error) && /too large/i.test(upiAmount("1234567890").error));
+  check("wrong UPI IDs, missing names and long notes are refused", ["", "9876543210", "a b@ybl", "a@", "@ybl", "a@b", "a@1bank", "a@ok.axis", "ravi.@okaxis", "ravi-@okaxis", "ravi_@okaxis", "ravi..1@okaxis", "a".repeat(252) + "@okaxis"].every((id) => upiText({ id, name: "A", amount: "", note: "" }).error) && upiText({ id: "a@ybl", name: " ", amount: "", note: "" }).error && upiText({ id: "a@ybl", name: "A", amount: "", note: "x".repeat(51) }).error);
   check("a UPI amount over ₹1,00,000 is flagged, not refused", /1,00,000/.test(upiText({ id: "a@ybl", name: "A", amount: "150000", note: "" }).note) && !/1,00,000/.test(upiText({ id: "a@ybl", name: "A", amount: "100000", note: "" }).note));
   check("UPI download names are plain", fileStem("upi", made.text) === "upi");
 
@@ -3684,6 +3689,64 @@ await section("Settings lock while a tool works", async () => {
       },
     });
   }
+});
+
+await section("QR Code UPI page", async () => {
+  const { encodeQr, qrSvg } = await importModule("tools/qr-code/qr-encode.js");
+  let lastMade = "";
+  const qrHtml = read("tools/qr-code/index.html");
+  check("UPI name and note inputs do not silently truncate pastes with maxlength", !/id="upi(?:Name|Note)"[^>]*maxlength=/.test(qrHtml));
+  await onToolPage("qr-code", null, async ({ $, choose, press, type, until, said }) => {
+    choose("kind", "upi");
+    check("choosing UPI shows only the UPI fields", !$("upiFields").hidden && $("linkField").hidden && $("textField").hidden && $("wifiFields").hidden);
+    await press("makeBtn");
+    check("empty UPI form asks for the UPI ID", /UPI ID/.test(said()));
+    type($("upiId"), "shop.1@okaxis");
+    type($("upiName"), "Ravi & Sons");
+    type($("upiNote"), "x".repeat(51));
+    await press("makeBtn");
+    check("a 51-character note is refused on the page", /50/.test(said()));
+    type($("upiNote"), "Rent #3");
+    type($("upiAmount"), "₹");
+    await press("makeBtn");
+    check("a bare currency sign in Amount is refused", /number/.test(said()));
+    type($("upiAmount"), "1,499.5");
+    await press("makeBtn");
+    await until(() => !$("made").hidden);
+    const want = "upi://pay?pa=shop.1@okaxis&pn=Ravi%20%26%20Sons&am=1499.50&cu=INR&tn=Rent%20%233";
+    const rows = $("madeRows").children.map((c) => c.textContent).join("|");
+    check("UPI result shows the encoded link, details with Indian commas, hint, warning and filenames", $("madeText").textContent === want && !$("madeRows").hidden && rows === "Pays to|shop.1@okaxis|Name given|Ravi & Sons|Amount|₹1,499.50|Note|Rent #3" && /₹1,499\.50/.test($("madeHint").textContent) && /scan it with your own UPI app/.test($("madeFlag").textContent) && $("pngBtn").download === "upi_qr.png" && $("svgBtn").download === "upi_qr.svg", rows);
+    type($("upiAmount"), "150000");
+    await press("makeBtn");
+    await until(() => !$("made").hidden);
+    check("amount over ₹1,00,000 shows the limit warning", /1,00,000/.test($("madeFlag").textContent));
+    type($("upiAmount"), "");
+    await press("makeBtn");
+    await until(() => !$("made").hidden);
+    check("empty amount shows the open-amount hint", /No amount is set/.test($("madeHint").textContent) && !$("madeText").textContent.includes("am="));
+  }, {
+    prepare($, doc) {
+      $("preview").decode = async () => {};
+      $("made").scrollIntoView = () => {};
+      const make = doc.createElement;
+      doc.createElement = (tag) => {
+        if (tag !== "canvas") return make(tag);
+        return { width: 0, height: 0, getContext: () => ({ fillStyle: "", fillRect() {}, drawImage() {}, getImageData: () => ({ width: 1, height: 1, data: new Uint8ClampedArray(4) }) }) };
+      };
+    },
+    Worker: class {
+      postMessage({ id, action, text }) {
+        if (action === "make") {
+          lastMade = text;
+          const qr = encodeQr(text, "M");
+          setTimeout(() => this.onmessage({ data: { id, ok: true, png: new Blob([new Uint8Array(8)], { type: "image/png" }), svg: qrSvg(qr), width: 1000, modules: qr.size, version: qr.version } }), 0);
+        } else if (action === "readImage") {
+          setTimeout(() => this.onmessage({ data: { id, ok: true, codes: [{ text: lastMade, part: null }] } }), 0);
+        }
+      }
+      terminate() {}
+    },
+  });
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

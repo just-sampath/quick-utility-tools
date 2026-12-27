@@ -32,26 +32,35 @@ export function wifiText({ name, password, security, hidden }) {
   return { text: `WIFI:T:${security};S:${escapeWifi(name)};${secret}${hidden ? "H:true;" : ""};`, note };
 }
 
-const UPI_ID = /^[a-z0-9][a-z0-9._-]{0,255}@[a-z][a-z0-9]{1,63}$/i;
+const ZERO_WIDTH = /[\u200b\u200e\u200f\ufeff]/g;
+const UPI_ID = /^[a-z0-9][a-z0-9._-]{0,253}@[a-z][a-z0-9]{1,63}$/i;
 const UPI_LIMIT = 100000;
 
 export function upiAmount(input) {
-  const typed = input.replace(/[\s,₹]/g, "").replace(/^rs\.?/i, "");
-  if (!typed) return { value: "" };
-  if (!/^\d{1,9}(\.\d*)?$|^\.\d+$/.test(typed)) return { error: "Type the amount as a number, for example 250 or 1,499.50." };
+  const raw = input.replace(ZERO_WIDTH, "").trim();
+  if (!raw) return { value: "" };
+  const typed = raw.replace(/^(?:₹|rs\.?|inr)\s*/i, "").replace(/[\s,]/g, "");
+  if (!/^\d+(\.\d*)?$|^\.\d+$/.test(typed)) return { error: "Type the amount as a number, for example 250 or 1,499.50." };
   const [whole, paise = ""] = typed.split(".");
+  if (whole.replace(/^0+/, "").length > 9) return { error: "This amount is too large. Type a smaller number." };
   if (paise.length > 2) return { error: "An amount can have at most 2 digits after the point." };
   const value = `${BigInt(whole || "0")}.${paise.padEnd(2, "0")}`;
   if (Number(value) <= 0) return { error: "The amount has to be more than ₹0. Leave it empty to let the payer type it." };
   return { value };
 }
 
+function validUpiId(payee) {
+  if (payee.length > 255 || !UPI_ID.test(payee)) return false;
+  const local = payee.slice(0, payee.indexOf("@"));
+  return !local.includes("..") && !/[._-]$/.test(local);
+}
+
 export function upiText({ id, name, amount, note }) {
-  const payee = id.trim();
-  const shown = name.trim().replace(/\s+/g, " ");
-  const memo = note.trim().replace(/\s+/g, " ");
+  const payee = id.replace(ZERO_WIDTH, "").trim();
+  const shown = name.replace(HIDDEN, "").trim().replace(/\s+/g, " ");
+  const memo = note.replace(HIDDEN, "").trim().replace(/\s+/g, " ");
   if (!payee) return { error: "Type the UPI ID that should receive the money." };
-  if (!UPI_ID.test(payee)) return { error: "This doesn't look like a UPI ID. It has a name, an @ and the bank's part, for example 9876543210@ybl or shop@okaxis, with no spaces. Your payment app shows yours on its profile page." };
+  if (!validUpiId(payee)) return { error: "This doesn't look like a UPI ID. It has a name, an @ and the bank's part, for example 9876543210@ybl or shop@okaxis, with no spaces. Your payment app shows yours on its profile page." };
   if (!shown) return { error: "Type the name to show to the payer." };
   if ([...shown].length > 99) return { error: "This name is too long. Keep it under 100 characters." };
   if ([...memo].length > 50) return { error: "This note is too long. Some payment apps cut notes after 50 characters, so keep it to 50." };
@@ -71,7 +80,9 @@ export function upiText({ id, name, amount, note }) {
 }
 
 function rupees(value) {
-  const [whole, paise] = value.split(".");
+  const [rawWhole, rawPaise = ""] = value.split(".");
+  const whole = rawWhole.replace(/^0+(?=\d)/, "");
+  const paise = rawPaise.padEnd(2, "0");
   const grouped = whole.length > 3 ? whole.slice(0, -3).replace(/\B(?=(\d{2})+$)/g, ",") + "," + whole.slice(-3) : whole;
   return paise === "00" ? grouped : `${grouped}.${paise}`;
 }
@@ -111,8 +122,13 @@ function describeWifi(text) {
 }
 
 function describeUpi(text) {
-  const query = new URLSearchParams(text.slice(text.indexOf("?") + 1));
-  const rows = [["Pays to", query.get("pa")], ["Name given", query.get("pn")], ["Amount", query.get("am") && `₹${query.get("am")}`], ["Note", query.get("tn")]];
+  const start = text.indexOf("?");
+  const end = start < 0 ? -1 : text.indexOf("#", start + 1);
+  const query = new URLSearchParams(start < 0 ? "" : text.slice(start + 1, end < 0 ? undefined : end));
+  const am = query.get("am");
+  const cu = (query.get("cu") || "INR").trim().toUpperCase();
+  const amount = am && (/^\d{1,15}(\.\d{1,2})?$/.test(am) ? (cu === "INR" ? `₹${rupees(am)}` : `${cu} ${am}`) : am);
+  const rows = [["Pays to", query.get("pa")], ["Name given", query.get("pn")], ["Amount", amount], ["Note", query.get("tn")]];
   return {
     label: "UPI payment",
     rows: rows.filter(([, value]) => value),

@@ -3534,7 +3534,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   resize: vertical;
 }
 
-.qr-wifi {
+.qr-fields {
   display: flex;
   flex-direction: column;
   gap: 14px;
