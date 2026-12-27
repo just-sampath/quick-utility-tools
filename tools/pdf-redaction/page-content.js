@@ -278,3 +278,184 @@ export async function pageContent(page, OPS) {
   };
   return { ...readContent(list, OPS, fontOf), list };
 }
+
+export function rawPixels({ data, width, kind = 1 }, x, y, w, h) {
+  if (!ArrayBuffer.isView(data) || ![1, 2, 3].includes(kind)) return null;
+  const out = new Uint8ClampedArray(w * h * 4);
+  const row = kind === 1 ? (width + 7) >> 3 : width * (kind + 1);
+  if (data.length < row * (y + h)) return null;
+  for (let j = 0; j < h; j++) {
+    for (let i = 0; i < w; i++) {
+      const to = (j * w + i) * 4;
+      const at = x + i;
+      if (kind === 1) out[to] = out[to + 1] = out[to + 2] = (data[(y + j) * row + (at >> 3)] >> (7 - (at & 7))) & 1 ? 255 : 0;
+      else for (let k = 0; k < 3; k++) out[to + k] = data[(y + j) * row + at * (kind + 1) + k];
+      out[to + 3] = kind === 3 ? data[(y + j) * row + at * 4 + 3] : 255;
+    }
+  }
+  return out;
+}
+
+export function insideBox({ matrix }, width, height, box) {
+  const [a, b, c, d, e, f] = matrix;
+  const det = a * d - b * c;
+  if (!det) return null;
+  const back = [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
+  const [x0, y0, x1, y1] = boundsOf(back, ...box);
+  const left = Math.max(0, Math.floor(x0 * width));
+  const right = Math.min(width, Math.ceil(x1 * width));
+  const top = Math.max(0, Math.floor((1 - y1) * height));
+  const bottom = Math.min(height, Math.ceil((1 - y0) * height));
+  if (right <= left || bottom <= top) return null;
+  const rim = [Math.abs(a / width) + Math.abs(c / height), Math.abs(b / width) + Math.abs(d / height)].map((v) => v * 1.5);
+  const inner = [box[0] + rim[0], box[1] + rim[1], box[2] - rim[0], box[3] - rim[1]];
+  const has = (x, y) => inside(apply(matrix, (left + x + 0.5) / width, 1 - (top + y + 0.5) / height), inner);
+  return { left, top, width: right - left, height: bottom - top, has };
+}
+
+export function spread(rgba, part) {
+  const low = [255, 255, 255, 255];
+  const high = [0, 0, 0, 0];
+  for (let y = 0; y < part.height; y++) {
+    for (let x = 0; x < part.width; x++) {
+      if (!part.has(x, y)) continue;
+      const at = (y * part.width + x) * 4;
+      for (let k = 0; k < 4; k++) {
+        if (rgba[at + k] < low[k]) low[k] = rgba[at + k];
+        if (rgba[at + k] > high[k]) high[k] = rgba[at + k];
+      }
+    }
+  }
+  return Math.max(0, ...high.map((v, k) => v - low[k]));
+}
+
+export function sameUnder(a, b, part) {
+  let off = 0;
+  let count = 0;
+  for (let y = 0; y < part.height; y++) {
+    for (let x = 0; x < part.width; x++) {
+      if (!part.has(x, y)) continue;
+      const at = (y * part.width + x) * 4;
+      count++;
+      for (let k = 0; k < 4; k++) off += Math.abs(a[at + k] - b[at + k]);
+    }
+  }
+  return off / Math.max(1, count) < 6;
+}
+
+const area = (b) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+const shrink = (b, by) => [b[0] + by, b[1] + by, b[2] - by, b[3] - by];
+
+export function coveredText(glyphs, boxes) {
+  const runs = [];
+  let run = null;
+  glyphs.forEach((g, i) => {
+    if (!boxes.some((b) => isUnder(g, b))) return;
+    const last = run && glyphs[run.at];
+    const gap = last ? Math.max(g.box[0] - last.box[2], last.box[0] - g.box[2], 0) : 0;
+    const drop = last ? Math.abs(g.middle[1] - last.middle[1]) : 0;
+    const em = Math.max(g.box[3] - g.box[1], g.box[2] - g.box[0], 0.1);
+    if (!run || i > run.at + 1 || (drop > em * 0.6 && gap > 0) || gap > em * 3) runs.push((run = { text: "", at: i }));
+    else if (gap > em * 0.18) run.text += " ";
+    run.text += g.text;
+    run.at = i;
+  });
+  return runs.map((r) => r.text.normalize("NFKC").replace(/[\s\u200b]+/g, " ").trim()).filter(Boolean);
+}
+
+export function outsidePage(content, view) {
+  const [x0, y0, x1, y1] = view;
+  const wide = [x0 - 2, y0 - 2, x1 + 2, y1 + 2];
+  const beyond = (b) => b[0] < wide[0] || b[1] < wide[1] || b[2] > wide[2] || b[3] > wide[3];
+  if (!content.glyphs.some((g) => g.text.trim() && beyond(g.box)) && !content.images.some((i) => beyond(i.box))) return [];
+  const far = 20000;
+  return [[-far, wide[3], far, far], [-far, -far, far, wide[1]], [-far, wide[1], wide[0], wide[3]], [wide[2], wide[1], far, wide[3]]];
+}
+
+function isUnder(g, box) {
+  const part = overlap(g.core, box) / (area(g.core) || 1e-6);
+  return MARKS.test(g.text) ? part > 0.85 : part > 0.3 || inside(g.middle, box);
+}
+
+export function textLeft({ glyphs }, boxes) {
+  return glyphs.some((g) => g.text.trim() && boxes.some((b) => isUnder(g, b))) ? "text" : "";
+}
+
+export function clearOfNeighbours({ glyphs, images }, box) {
+  if (images.some((i) => overlap(i.box, box))) return box;
+  const near = glyphs.filter((g) => g.text.trim() && overlap(g.ink, box));
+  const next = [...box];
+  for (const g of near) {
+    if (isUnder(g, box)) continue;
+    if (g.middle[1] >= box[3]) next[3] = Math.min(next[3], g.ink[1]);
+    else if (g.middle[1] <= box[1]) next[1] = Math.max(next[1], g.ink[3]);
+    else if (g.middle[0] >= box[2]) next[2] = Math.min(next[2], g.ink[0]);
+    else if (g.middle[0] <= box[0]) next[0] = Math.max(next[0], g.ink[2]);
+  }
+  const whole = near.every((g) => !isUnder(g, box) || overlap(g.core, next) >= overlap(g.core, box) * 0.5);
+  return whole && next[2] - next[0] > 0.5 && next[3] - next[1] > 0.5 ? next : box;
+}
+
+export function findLeft(content, boxes, isMesh = () => false) {
+  const { paths, odd } = content;
+  const text = textLeft(content, boxes);
+  if (text) return text;
+  if (odd.size) return "shape";
+  const inner = boxes.map((b) => shrink(b, EDGE));
+  for (const path of paths) {
+    if (path.shading) {
+      if (isMesh(path.shading)) return "shading";
+      continue;
+    }
+    if (path.solid) {
+      if (inner.some((b) => overlap(path.solid, b) && (path.solid[0] > b[0] || path.solid[1] > b[1] || path.solid[2] < b[2] || path.solid[3] < b[3]))) return "shape";
+      continue;
+    }
+    if (path.tiled) {
+      const xs = path.lines.flat().map((p) => p[0]);
+      const ys = path.lines.flat().map((p) => p[1]);
+      const reach = xs.reduce((r, x, i) => [Math.min(r[0], x), Math.min(r[1], ys[i]), Math.max(r[2], x), Math.max(r[3], ys[i])], [Infinity, Infinity, -Infinity, -Infinity]);
+      if (boxes.some((b) => overlap(reach, b))) return "pattern";
+    }
+    for (const line of path.lines) {
+      const [a, b] = line;
+      const straight = Math.abs(a[0] - b[0]) < 0.1 || Math.abs(a[1] - b[1]) < 0.1;
+      if (inner.some((box) => inside(a, box) || inside(b, box) || (!straight && crosses(line, box)))) return "shape";
+    }
+  }
+  return "";
+}
+
+export const neighbours = ({ glyphs }, box) => glyphs.filter((g) => overlap(g.ink, box) && !isUnder(g, box)).map((g) => g.ink);
+
+export function detailLeft(rgba, width, height, known = []) {
+  if (width < 3 || height < 3) return 0;
+  const tone = new Float32Array(width * height);
+  for (let i = 0; i < tone.length; i++) tone[i] = 0.3 * rgba[i * 4] + 0.59 * rgba[i * 4 + 1] + 0.11 * rgba[i * 4 + 2];
+  const middle = (values) => Float32Array.from(values).sort()[values.length >> 1];
+  const rows = Array.from({ length: height }, (_, y) => middle(tone.subarray(y * width, (y + 1) * width)));
+  const columns = Array.from({ length: width }, (_, x) => middle(Array.from({ length: height }, (_, y) => tone[y * width + x])));
+  const whole = middle(tone);
+  let left = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const v = tone[y * width + x];
+      const line = Math.abs(v - rows[y]) < 40 || Math.abs(v - columns[x]) < 40;
+      if (!line && Math.abs(v - whole) > 40 && !known.some((b) => x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3])) left++;
+    }
+  }
+  return left;
+}
+
+export function changedPixels(before, after, width, height, allowed) {
+  let changed = 0;
+  const skip = new Uint8Array(width * height);
+  for (const [x0, y0, x1, y1] of allowed) {
+    for (let y = Math.max(0, Math.floor(y0)); y < Math.min(height, Math.ceil(y1)); y++) skip.fill(1, y * width + Math.max(0, Math.floor(x0)), y * width + Math.max(0, Math.min(width, Math.ceil(x1))));
+  }
+  for (let i = 0, k = 0; i < skip.length; i++, k += 4) {
+    if (skip[i]) continue;
+    if (Math.max(Math.abs(before[k] - after[k]), Math.abs(before[k + 1] - after[k + 1]), Math.abs(before[k + 2] - after[k + 2])) > 64) changed++;
+  }
+  return changed;
+}

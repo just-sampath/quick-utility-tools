@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { PAD, startView, zoomLimits, zoomAt, panBy, resized, toPage, onScreen, handlesOf, handleAt, boxAt, moved, stretched, edgePush, wordAt } from "../tools/pdf-redaction/view.js";
 import { createGestures } from "../tools/pdf-redaction/gestures.js";
 import { tipText, pagesOf, resultNotes } from "../tools/pdf-redaction/messages.js";
+import { searchWords, wordFinder } from "../tools/pdf-redaction/words.js";
 
 const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, `${a} is not ${b}`);
 const A4 = { width: 595, height: 842 };
@@ -247,11 +248,17 @@ const wordRect = (x, y, reach = 10) => {
 
 assert.ok(/Tap a word/.test(tipText({ mode: "move", coarse: true, selected: false })) && /Two fingers/.test(tipText({ mode: "draw", coarse: true, selected: false })));
 {
+  assert.deepEqual(searchWords(["the", "HIV", "asthma", "ab"]), ["HIV", "asthma"]);
+  const finder = wordFinder(searchWords(["4512 8890 1234", "Ravi Kumar"]));
+  assert.ok(finder.has("acct 451288901234") && finder.has("RAVI KUMAR") && !finder.has("Ravishing"));
+  assert.equal(finder.find("for ravi kumar")[0], "Ravi Kumar");
+  assert.equal(finder.mask("Card 4512 8890 1234 of Ravi Kumar"), "Card [redacted] of [redacted]");
   assert.equal(pagesOf([7]), "page 7");
   assert.equal(pagesOf([3, 1, 2, 9, 8, 5]), "pages 1 to 3, 5, 8 and 9");
   assert.ok(pagesOf(Array.from({ length: 60 }, (_, i) => i * 2 + 1)).endsWith("13, 15 and others"));
-  const notes = resultNotes({ capped: true, larger: true, locked: true }).join("\n");
-  for (const part of ["Every page is a picture", "lower resolution", "without the password", "larger than the original"]) assert.ok(notes.includes(part), part);
-  assert.ok(!/password|larger/.test(resultNotes({}).join()));
+  assert.ok(resultNotes({ keep: true, total: 9, pictures: [4, 5, 6] })[0].startsWith("Pages 4 to 6 were saved as pictures"));
+  const notes = resultNotes({ keep: true, total: 5, pictures: [3], notes: { details: true, attachments: 1, links: 2 }, mentions: { pages: [{ page: 2, words: ["4512", "4512 8890 1234"] }, { page: 4, words: ["4512 8890 1234"] }, { page: 5, words: ["Ravi"] }], comments: [4], other: true }, locked: true, larger: true }).join("\n");
+  for (const part of ["Page 3 was saved as a picture", "“4512 8890 1234” still shows on pages 2 and 4.", "“Ravi” still shows on page 5.", "comment, link or form field on page 4", "hidden part of the file", "file details and attached files", "2 links", "without the password", "larger than the original"]) assert.ok(notes.includes(part), part);
+  assert.ok(/Every page is a picture/.test(resultNotes({ keep: false, total: 2 }).join()) && !/Covered words/.test(resultNotes({ keep: true, total: 1 }).join()));
 }
 console.log("PDF redaction zoom, touch, word picking and message checks passed.");

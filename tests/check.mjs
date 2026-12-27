@@ -3965,10 +3965,11 @@ await section("Settings lock while a tool works", async () => {
 });
 
 await section("PDF Redaction page", () => {
-  for (const name of ["pdf-redaction-touch"]) {
+  for (const name of ["pdf-redaction-touch", "pdf-redaction-text"]) {
     try {
-      execFileSync(process.execPath, [path.join(ROOT, "tests", name + ".mjs")], { stdio: "pipe" });
-      check(name + " focused tests", true);
+      const said = String(execFileSync(process.execPath, [path.join(ROOT, "tests", name + ".mjs"), ...(offline ? ["--offline"] : [])], { stdio: "pipe" }));
+      if (said.startsWith("skipped")) console.log("  " + said.trim());
+      else check(name + " focused tests", true);
     } catch (e) {
       check(name + " focused tests", false, String(e.stdout || "") + String(e.stderr || ""));
     }

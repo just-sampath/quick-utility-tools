@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#171720" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Permanently redact selected areas of a PDF on your device.">
+  <meta name="description" content="Cover and permanently remove parts of a PDF on your device. The rest of the text stays selectable.">
   <title>PDF Redaction | Quick Utility Tools</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%2317191e'/%3E%3Cpath d='M6 3.5h8.5l4 4v13H6z' fill='%23e9eaec'/%3E%3Cpath d='M14.5 3.5v4h4z' fill='%23b8235a'/%3E%3Cpath d='M9 12h6.5M9 15.5h4.5' stroke='%232453d6' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
   <script>
@@ -31,7 +31,9 @@
   <link rel="modulepreload" href="./page-view.js">
   <link rel="modulepreload" href="./gestures.js">
   <link rel="modulepreload" href="./view.js">
+  <link rel="modulepreload" href="./keep-text.js">
   <link rel="modulepreload" href="./page-content.js">
+  <link rel="modulepreload" href="./words.js">
   <link rel="modulepreload" href="./messages.js">
   <link rel="stylesheet" href="../../assets/css/style.css">
 </head>
@@ -67,7 +69,7 @@
         <div class="tool-title-copy">
           <p class="tool-mode-label">Visual editor</p>
           <h1>PDF Redaction</h1>
-          <p>Cover private details, then save a new PDF of pictures with nothing left underneath.</p>
+          <p>Cover private details and delete what's underneath. The rest of the PDF stays as it was, with text you can still select.</p>
         </div>
       </div>
       <svg class="tool-vignette" viewBox="0 0 110 90" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="v-orbit" cx="58" cy="46" r="37" stroke-dasharray="2 5"/><g transform="rotate(-12 46 43)"><rect class="v-paper" x="17" y="10" width="50" height="66" rx="8"/><path d="M28 25h26M28 33h21"/><rect class="v-ink" x="28" y="42" width="29" height="7" rx="2"/><path d="M28 57h23"/></g><path class="v-ink" d="M70 34 48 44v12q0 16 22 25 22-9 22-25V44L70 34Z"/><path class="v-white-line" d="m60 56 7 7 14-15"/><path class="v-spark" d="m94 7 2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></svg>
@@ -169,7 +171,16 @@
       </section>
 
       <section class="options" id="options" aria-label="Save" hidden>
-        <p class="po-hint">Every page is saved as a picture. Selectable text, file details, attached files, links, forms and certificate signatures are removed, and password protection isn't kept.</p>
+        <fieldset class="field">
+          <legend class="field-label">How to save</legend>
+          <label class="rd-choice"><input type="radio" name="saveMode" value="keep" checked><span><strong>Keep the text</strong><span class="hint">Deletes what's under your boxes. Everything else stays as it is and can still be selected and searched.</span></span></label>
+          <label class="rd-choice"><input type="radio" name="saveMode" value="picture"><span><strong>Turn every page into a picture</strong><span class="hint">Best for your most sensitive files. With the text kept, the size of a gap can hint at a short name.</span></span></label>
+        </fieldset>
+        <details class="info-disclosure"><summary>What changes in the copy</summary>
+          <p>Text, picture parts and lines under a box are deleted, along with links, comments and form fields it touches. If that can't be done cleanly on a page, only that page is saved as a picture and you're told which one.</p>
+          <p>File details, attached files and scripts are always removed. A certificate signature stops being valid, and password protection isn't kept.</p>
+          <p>The same words on another page stay unless you cover them there. You'll get a list of the pages where they still show.</p>
+        </details>
         <p id="summary" class="po-hint" role="status" aria-live="polite"></p>
         <div class="actions">
           <button class="btn btn-primary" id="saveBtn" type="button">Save redacted PDF</button>

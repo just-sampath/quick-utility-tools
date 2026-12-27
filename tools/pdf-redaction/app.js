@@ -6,7 +6,9 @@ import { rectangle, fitScale, freshPdf } from "./raster.js";
 import { createPageView } from "./page-view.js";
 import { createGestures } from "./gestures.js";
 import { zoomAt, panBy, toPage, moved, wordAt } from "./view.js";
-import { pageContent, onPage } from "./page-content.js";
+import { keepText } from "./keep-text.js";
+import { pageContent, onPage, imageMatrix } from "./page-content.js";
+import { wordFinder } from "./words.js";
 import { tipText, pagesOf, resultNotes } from "./messages.js";
 
 initTheme(document.querySelector(".theme-toggle"));
@@ -36,7 +38,9 @@ const notesList = $("resultNotes");
 const passwordForm = $("passwordBlock");
 const unlockBtn = $("unlockBtn");
 const modes = [...document.querySelectorAll('input[name="viewMode"]')];
+const saveModes = [...document.querySelectorAll('input[name="saveMode"]')];
 const painter = createJobRunner("./redact-worker.js", "module");
+const eraser = createJobRunner("./keep-worker.js");
 const coarse = matchMedia("(pointer: coarse)").matches;
 
 const TOO_LARGE = "The redacted copy is too large. Split the original PDF into smaller files first.";
@@ -215,6 +219,7 @@ function reset() {
   generation++;
   opening?.abort();
   painter.close();
+  eraser.close();
   gestures.cancel();
   view.close();
   doc?.loadingTask.destroy().catch(() => {});
@@ -420,6 +425,7 @@ pageInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") showPage(Number(pageInput.value));
 });
 for (const m of modes) m.addEventListener("change", sync);
+for (const m of saveModes) m.addEventListener("change", () => tool.clearResult());
 if (coarse) for (const m of modes) m.checked = m.value === "move";
 
 async function drawRgba(pdfPage, viewport, extra) {
@@ -428,6 +434,17 @@ async function drawRgba(pdfPage, viewport, extra) {
   const { data } = drawn.getContext("2d").getImageData(0, 0, width, height);
   drawn.width = drawn.height = 0;
   return { rgba: data, width, height };
+}
+
+function readPixels(bitmap, x, y, width, height) {
+  const small = document.createElement("canvas");
+  small.width = width;
+  small.height = height;
+  const ctx = small.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(bitmap, x, y, width, height, 0, 0, width, height);
+  const { data } = ctx.getImageData(0, 0, width, height);
+  small.width = small.height = 0;
+  return data;
 }
 
 async function pagePicture(source, n, guard) {
@@ -456,6 +473,24 @@ async function savePictures(source, guard, progress) {
   return { bytes: new Uint8Array(await guard(output.finish().arrayBuffer())), capped };
 }
 
+async function saveText(source, guard, progress) {
+  return keepText({
+    doc: source,
+    marks,
+    OPS: await guard(pdfOps()),
+    erase: (job) => eraser.run({ file: tool.file, password: tool.password, ...job }, [], progress),
+    async picture(n) {
+      const { width, height, data, size } = await pagePicture(source, n, guard);
+      return { width, height, data, matrix: imageMatrix(size) };
+    },
+    reopen: (bytes) => openPdf(bytes),
+    render: drawRgba,
+    readPixels,
+    say: progress,
+    guard,
+  });
+}
+
 async function save() {
   if (busy || !doc || !count()) return;
   const token = ++generation;
@@ -472,17 +507,29 @@ async function save() {
   select(-1);
   view.stopSharp();
   tool.clearResult();
-  progress("Redacting page 1…");
+  const keep = saveModes.find((m) => m.checked).value === "keep";
+  progress(keep ? "Loading the PDF engine…" : "Redacting page 1…");
   $("msg").scrollIntoView({ behavior: "smooth", block: "nearest" });
   try {
-    const made = await savePictures(source, guard, progress);
+    let made = keep ? await saveText(source, guard, progress) : null;
+    if (made?.fatal) throw Object.assign(new Error(ENGINE_FAILED), { plain: true });
+    const swapped = keep && !made.ok;
+    if (!made?.ok) made = await savePictures(source, guard, progress);
     statPages.textContent = String(source.numPages);
     tool.showResult(made.bytes, "_redacted");
-    const notes = resultNotes({ capped: made.capped, larger: made.bytes.length > tool.file.size, locked: Boolean(tool.password) });
+    const notes = resultNotes({
+      ...made,
+      keep: keep && !swapped,
+      swapped,
+      larger: made.bytes.length > tool.file.size,
+      locked: Boolean(tool.password),
+      renamed: Boolean(made.words?.length) && wordFinder(made.words).has(tool.file.name.replace(/[_-]+/g, " ")),
+      total: source.numPages,
+    });
     notesList.replaceChildren(...notes.map((text) => Object.assign(document.createElement("li"), { textContent: text })));
   } catch (error) {
     if (token !== generation || error === STOPPED) return;
-    const text = error.message === TOO_LARGE ? error.message : error.message === "worker crashed" ? ENGINE_CRASHED : "Couldn't produce the complete redacted PDF.";
+    const text = error.plain || error.message === TOO_LARGE ? error.message : error.message === "worker crashed" ? ENGINE_CRASHED : "Couldn't produce the complete redacted PDF.";
     tool.showMsg("error", text + " No partial file was saved.");
   } finally {
     if (token === generation) {

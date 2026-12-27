@@ -2053,6 +2053,44 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   white-space: nowrap;
 }
 
+.rd-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.rd-choice:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.rd-choice:has(input:focus-visible) {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.rd-choice input {
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.rd-choice strong,
+.rd-choice .hint {
+  display: block;
+}
+
+.rd-choice .hint {
+  margin-top: 3px;
+  color: var(--text-secondary);
+}
+
 .rd-notes {
   display: grid;
   gap: 6px;
