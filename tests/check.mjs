@@ -3649,12 +3649,19 @@ await section("Home page", async () => {
   await onHomePage(async (page) => {
     const { $, document } = page;
     check("the home view shows once the script has run", document.body.dataset.ready === "true" && page.seen($("appHome")) && !page.seen($("toolGroups")));
+    page.search("redac");
+    const firstResults = $("resultGrid").querySelectorAll(".tool-link");
+    check("typing on home leaves the search header expanded and anchored", $("appCommand").dataset.compact === "false" && firstResults.length === 2);
+    page.search("redact");
+    check("unchanged search results reuse the same DOM nodes", $("resultGrid").querySelectorAll(".tool-link").every((el, i) => el === firstResults[i]));
+    page.search("");
     const nav = document.querySelectorAll("[data-group-filter]");
     const pressed = (selector, target) => document.querySelector(`${selector} [data-group-filter="${target}"]`).getAttribute("aria-pressed");
     const validPressed = () => nav.every(button => ["true", "false"].includes(button.getAttribute("aria-pressed")));
     check("all navigation buttons have valid ARIA pressed states on home", validPressed() && pressed(".category-nav", "home") === "true" && pressed(".category-nav", "all") === "false");
     page.open("finance");
     check("desktop category and mobile Tools are selected for a group", validPressed() && pressed(".category-nav", "finance") === "true" && pressed(".category-nav", "all") === "false" && pressed(".app-bottom-nav", "all") === "true");
+    check("catalogue navigation uses the compact search header", $("appCommand").dataset.compact === "true");
     page.search("pdf");
     check("search selects Tools in both navigation layouts", validPressed() && pressed(".category-nav", "all") === "true" && pressed(".app-bottom-nav", "all") === "true");
     page.back("");
@@ -3736,6 +3743,41 @@ await section("Home page", async () => {
   } finally {
     restore();
   }
+});
+
+await section("Motion coordination", async () => {
+  const calls = [], queued = [];
+  let reduced = false;
+  const document = { documentElement: { dataset: {} }, visibilityState: "visible",
+    startViewTransition(update) {
+      let finish;
+      const transition = { ready: Promise.resolve(), finished: new Promise(resolve => { finish = resolve; }), skipTransition: () => finish() };
+      queued.push({ update, finish, transition });
+      return transition;
+    }
+  };
+  const restore = withGlobals({ document, matchMedia: () => ({ matches: reduced }) });
+  try {
+    const { animateChange, settleMotion } = await importModule("assets/js/common.js");
+    animateChange(() => calls.push("route"), "route");
+    check("a supported route change requests a native transition", calls.length === 0 && document.documentElement.dataset.motion === "route" && queued.length === 1);
+    animateChange(() => calls.push("theme"), "theme");
+    check("a rapid second interaction completes the first update exactly once", calls.join() === "route" && queued.length === 2 && document.documentElement.dataset.motion === "theme");
+    queued[0].update();
+    queued[1].update();
+    settleMotion();
+    check("skipped transition callbacks cannot replay or lose state", calls.join() === "route,theme" && !document.documentElement.dataset.motion);
+    reduced = true;
+    animateChange(() => calls.push("reduced"), "route");
+    check("reduced motion updates immediately without a transition", calls.join() === "route,theme,reduced" && queued.length === 2);
+    reduced = false;
+    delete document.startViewTransition;
+    animateChange(() => calls.push("fallback"), "theme");
+    check("browsers without view transitions still update immediately", calls.at(-1) === "fallback");
+    document.startViewTransition = () => { throw new Error("not available"); };
+    animateChange(() => calls.push("throw"), "route");
+    check("a failed native transition still applies the update", calls.at(-1) === "throw" && !document.documentElement.dataset.motion);
+  } finally { restore(); }
 });
 
 await section("Statement pages", () => {

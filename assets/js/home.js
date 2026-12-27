@@ -1,4 +1,4 @@
-import { initTheme } from "./common.js";
+import { animateChange, initTheme, settleMotion } from "./common.js";
 initTheme(document.querySelector(".theme-toggle"));
 
 const searchInput = document.getElementById("toolSearch");
@@ -35,13 +35,13 @@ const normalize = (s) => s.toLowerCase().replace(/(\d+)\s+(kb|mb)\b/g, "$1$2").r
 const groupTitle = (id) => categoryButtons.find(button => button.dataset.groupFilter === id).children[1].textContent;
 const cards = sections.flatMap(section => [...section.querySelectorAll(".tool-link")].map(el => {
   const id = el.getAttribute("href").split("/")[2];
+  const name = normalize(el.querySelector(".tool-link-name").textContent);
+  const alias = normalize(aliases[id] || "");
+  const fields = [name, alias, normalize(el.dataset.keywords || ""),
+    normalize(el.querySelector(".tool-link-desc").textContent),
+    normalize(groupTitle(section.dataset.group))].map(field => field.split(" "));
   return { el, id, group: section.dataset.group, format: el.dataset.category,
-    title: el.querySelector(".tool-link-name").textContent.trim(),
-    name: normalize(el.querySelector(".tool-link-name").textContent),
-    alias: normalize(aliases[id] || ""),
-    keywords: normalize(el.dataset.keywords || ""),
-    description: normalize(el.querySelector(".tool-link-desc").textContent),
-    groupName: normalize(groupTitle(section.dataset.group)) };
+    title: el.querySelector(".tool-link-name").textContent.trim(), name, alias, fields };
 }));
 const byId = new Map(cards.map(card => [card.id, card]));
 const storageKeys = { favorites: "qut.favoriteTools.v1", recent: "qut.recentTools.v1" };
@@ -72,12 +72,11 @@ function rank(card, raw) {
   const words = query.split(" ");
   const named = words.filter(word => !["a", "an", "to", "the", "my", "with", "for"].includes(word));
   const terms = named.length ? named : words;
-  const fields = [card.name, card.alias, card.keywords, card.description, card.groupName];
   let score = card.name === query ? 100 : card.alias.includes(query) ? 55 : card.name.includes(query) ? 45 : 0;
   for (const term of terms) {
     const number = /^\d+(kb|mb)$/.test(term);
     const stem = number ? term.slice(-2) : term.length > 3 ? term.replace(/([^s])s$/, "$1") : term;
-    const match = fields.findIndex(field => field.split(" ").some(word => number ? word === term || word === stem : word.startsWith(stem)));
+    const match = card.fields.findIndex(field => field.some(word => number ? word === term || word === stem : word.startsWith(stem)));
     if (match < 0) return -1;
     score += [14, 10, 5, 2, 1][match];
   }
@@ -100,6 +99,7 @@ function decorate(card, el = card.el) {
   el.addEventListener("click", () => remember(card.id));
   el.addEventListener("auxclick", e => { if (e.button === 1) remember(card.id); });
   star.addEventListener("click", () => {
+    settleMotion();
     favorites = favorites.includes(card.id) ? favorites.filter(id => id !== card.id) : [...favorites, card.id];
     writeList("favorites", favorites);
     if (group !== "favorites") return updateFavorites();
@@ -157,17 +157,33 @@ for (const card of cards) {
   card.el.replaceWith(marker);
   marker.replaceWith(decorate(card));
 }
+const resultCards = new Map();
+const shelfCards = new Map();
+let resultKey = "", shelfKey = "";
+
+function syncCards(container, ids, cache, previous) {
+  const key = ids.join(",");
+  if (key === previous) return key;
+  const nodes = ids.map(id => {
+    if (!cache.has(id)) cache.set(id, decorate(byId.get(id), byId.get(id).el.cloneNode(true)));
+    return cache.get(id);
+  });
+  container.replaceChildren(...nodes);
+  return key;
+}
+
 function renderShelf() {
   shelf.hidden = group !== "home" || Boolean(searchInput.value.trim());
   if (shelf.hidden) return;
   const ids = recent.length ? recent.slice(0, 4) : ["pdf-size-reducer", "pdf-merge-split", "image-size-reducer", "credit-card-statement-analyser"];
   document.getElementById("quickTitle").textContent = recent.length ? "Recently opened" : "Quick picks";
   document.getElementById("quickHint").textContent = recent.length ? "Kept in this browser only." : "Start with a common task.";
-  shelfItems.replaceChildren(...ids.map(id => decorate(byId.get(id), byId.get(id).el.cloneNode(true))));
+  shelfKey = syncCards(shelfItems, ids, shelfCards, shelfKey);
   quickMore.dataset.openGroup = recent.length ? "recent" : "all";
   quickMore.textContent = recent.length ? "View history →" : "View all →";
-  if (recent.length) appHome.prepend(shelf);
-  else appHome.insertBefore(shelf, appHome.querySelector(".app-trust-strip"));
+  if (recent.length) {
+    if (appHome.firstElementChild !== shelf) appHome.prepend(shelf);
+  } else if (shelf.nextElementSibling !== appHome.querySelector(".app-trust-strip")) appHome.insertBefore(shelf, appHome.querySelector(".app-trust-strip"));
 }
 function render() {
   const query = searchInput.value.trim();
@@ -193,12 +209,13 @@ function render() {
     if (buttonRect.left < railRect.left || buttonRect.right > railRect.right)
       catalogueRail.scrollLeft += buttonRect.left - railRect.left - (railRect.width - buttonRect.width) / 2;
   }
-  appCommand.dataset.compact = String(!home);
+  // Keep the input anchored while typing on Home; only route switches change its position.
+  appCommand.dataset.compact = String(group !== "home");
   appBottom.hidden = false;
   groupsEl.hidden = home || flat;
   groupsEl.dataset.singleGroup = String(sections.some(section => section.dataset.group === group) && !query);
   results.hidden = home || !flat;
-  results.replaceChildren(...(!home && flat ? matches.map(({card}) => decorate(card, card.el.cloneNode(true))) : []));
+  resultKey = syncCards(results, !home && flat ? matches.map(({card}) => card.id) : [], resultCards, resultKey);
   for (const section of sections) {
     let n = 0;
     for (const card of cards.filter(card => card.group === section.dataset.group)) {
@@ -235,6 +252,7 @@ function revealGroup() {
   if (box.height && (button.top < box.top || button.bottom > box.bottom)) sidebar.scrollTop += button.top - box.top - (box.height - button.height) / 2;
 }
 function clearRecent() {
+  settleMotion();
   recent = [];
   writeList("recent", recent);
   render();
@@ -242,30 +260,45 @@ function clearRecent() {
 }
 function navigate(next) {
   if (!validGroups.has(next)) return;
+  settleMotion();
+  const changed = group !== next;
   searchInput.value = "";
   format = "all";
   group = next;
   if (location.hash !== "#" + next) history.pushState(null, "", "#" + next);
-  render();
-  window.scrollTo(0, 0);
+  const update = () => { render(); window.scrollTo(0, 0); };
+  if (changed) animateChange(update, "route");
+  else update();
 }
 categoryButtons.forEach(button => button.addEventListener("click", () => navigate(button.dataset.groupFilter)));
 document.querySelectorAll("[data-open-group]").forEach(button => button.addEventListener("click", () => navigate(button.dataset.openGroup)));
-pills.forEach(button => button.addEventListener("click", () => { format = button.dataset.filter; render(); }));
-searchInput.addEventListener("input", () => { format = "all"; render(); });
-document.querySelectorAll("[data-query]").forEach(button => button.addEventListener("click", () => { searchInput.value = button.dataset.query; format = "all"; render(); searchInput.focus(); }));
+pills.forEach(button => button.addEventListener("click", () => { settleMotion(); format = button.dataset.filter; render(); }));
+searchInput.addEventListener("input", () => { settleMotion(); format = "all"; render(); });
+document.querySelectorAll("[data-query]").forEach(button => button.addEventListener("click", () => { settleMotion(); searchInput.value = button.dataset.query; format = "all"; render(); searchInput.focus(); }));
 emptyReset.addEventListener("click", () => navigate("all"));
 clearButtons.forEach(button => button.addEventListener("click", clearRecent));
-window.addEventListener("popstate", () => { group = groupFromHash(); format = "all"; searchInput.value = ""; render(); });
-window.addEventListener("hashchange", () => { group = groupFromHash(); format = "all"; searchInput.value = ""; render(); });
-window.addEventListener("pageshow", () => { group = groupFromHash(); favorites = readList("favorites"); recent = readList("recent").slice(0,6); render(); });
-window.addEventListener("storage", event => { if (Object.values(storageKeys).includes(event.key)) { favorites = readList("favorites"); recent = readList("recent").slice(0,6); render(); } });
+function restoreGroup() {
+  const next = groupFromHash();
+  if (next === group && !searchInput.value && format === "all") return;
+  settleMotion();
+  const changed = next !== group;
+  group = next;
+  format = "all";
+  searchInput.value = "";
+  if (changed) animateChange(render, "route");
+  else render();
+}
+window.addEventListener("popstate", restoreGroup);
+window.addEventListener("hashchange", restoreGroup);
+window.addEventListener("pageshow", () => { settleMotion(); group = groupFromHash(); favorites = readList("favorites"); recent = readList("recent").slice(0,6); render(); });
+window.addEventListener("storage", event => { if (Object.values(storageKeys).includes(event.key)) { settleMotion(); favorites = readList("favorites"); recent = readList("recent").slice(0,6); render(); } });
 document.addEventListener("keydown", event => {
   if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) && !document.activeElement?.isContentEditable) {
     event.preventDefault(); searchInput.focus(); searchInput.select();
   }
   if (event.key === "Escape" && document.activeElement === searchInput) {
     if (!searchInput.value) return searchInput.blur();
+    settleMotion();
     searchInput.value = "";
     render();
   }
