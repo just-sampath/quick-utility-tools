@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#e9eaec" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Make QR codes for links, text and Wi-Fi, or read one from a photo, a screenshot or your camera. Nothing is uploaded.">
+  <meta name="description" content="Make QR codes for links, text, Wi-Fi and UPI payments, or read one from a photo, a screenshot or your camera. Nothing is uploaded.">
   <title>QR Code Maker &amp; Reader | Quick Utility Tools</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%2317191e'/%3E%3Cpath d='M6 3.5h8.5l4 4v13H6z' fill='%23e9eaec'/%3E%3Cpath d='M14.5 3.5v4h4z' fill='%23b8235a'/%3E%3Cpath d='M9 12h6.5M9 15.5h4.5' stroke='%232453d6' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
   <script>
@@ -57,7 +57,7 @@
         </span>
         <div class="tool-title-copy">
           <h1>QR Code Maker &amp; Reader</h1>
-          <p>Make a QR code for a link, some text or your Wi-Fi, ready to print. Or see what a code holds before you open it.</p>
+          <p>Make a QR code for a link, some text, your Wi-Fi or UPI payments, ready to print. Or see what a code holds before you open it.</p>
         </div>
       </div>
     </div>
@@ -78,6 +78,7 @@
             <label><input class="visually-hidden" type="radio" name="kind" value="link" checked><span>Link</span></label>
             <label><input class="visually-hidden" type="radio" name="kind" value="text"><span>Text</span></label>
             <label><input class="visually-hidden" type="radio" name="kind" value="wifi"><span>Wi-Fi</span></label>
+            <label><input class="visually-hidden" type="radio" name="kind" value="upi"><span>UPI</span></label>
           </div>
         </fieldset>
 
@@ -111,6 +112,29 @@
             <p class="hint">Shown as you type so you can check it. It isn't saved. Anyone who scans the code can see it.</p>
           </div>
           <label class="check-row"><input type="checkbox" id="wifiHidden"><span>This network is hidden</span></label>
+        </div>
+
+        <div class="qr-wifi" id="upiFields" hidden>
+          <div class="field">
+            <label class="field-label" for="upiId">UPI ID that receives the money</label>
+            <input class="input" id="upiId" type="text" inputmode="email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="yourname@okaxis">
+            <p class="hint">Your payment app shows it on your profile page. Money paid through the code goes straight to this ID.</p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="upiName">Name to show</label>
+            <input class="input" id="upiName" type="text" autocomplete="off" maxlength="99">
+            <p class="hint">Use the name on the bank account. Most apps also show the bank's name for the account, and a different one looks suspicious.</p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="upiAmount">Amount in ₹ (optional)</label>
+            <input class="input" id="upiAmount" type="text" inputmode="decimal" autocomplete="off" placeholder="Leave empty to let the payer type it">
+            <p class="hint">With an amount the payer can't change it. Leave it empty for a code you print once and use for any payment.</p>
+          </div>
+          <div class="field">
+            <label class="field-label" for="upiNote">Note (optional)</label>
+            <input class="input" id="upiNote" type="text" autocomplete="off" maxlength="50" placeholder="Rent for March">
+            <p class="hint">Shown to the payer and usually kept in the payment history. Up to 50 characters.</p>
+          </div>
         </div>
       </div>
 
@@ -170,6 +194,7 @@
           <div class="qr-made-text">
             <p class="qr-checked">Read back from both files, and it holds exactly this:</p>
             <div class="qr-text" id="madeText" dir="auto"></div>
+            <dl class="meta-grid" id="madeRows" hidden></dl>
             <p class="hint" id="madeHint"></p>
             <p class="flag" id="madeFlag" hidden></p>
           </div>

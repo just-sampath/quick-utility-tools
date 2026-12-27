@@ -893,7 +893,7 @@ await section("Image sniffing", async () => {
 
 await section("QR code maker", async () => {
   const { encodeQr, qrSvg, qrPixels } = await importModule("tools/qr-code/qr-encode.js");
-  const { linkText, wifiText, fileStem, describe, showHidden } = await importModule("tools/qr-code/qr-content.js");
+  const { linkText, wifiText, upiText, upiAmount, fileStem, describe, showHidden } = await importModule("tools/qr-code/qr-content.js");
 
   const known = [
     ["https://example.com/menu?table=12", "M", 3, 3, "M", "499af7ea62b755e9"],
@@ -943,6 +943,16 @@ await section("QR code maker", async () => {
   check("invisible characters are shown", showHidden("a\u202eb\u0000\n") === "a[U+202E]b[U+0000]\n");
   const upi = describe("upi://pay?pa=shop@bank&pn=My%20Shop&am=250");
   check("a UPI code shows who is paid and how much", upi.rows.map((r) => r[1]).join() === "shop@bank,My Shop,₹250" && upi.flags.length === 1);
+  const made = upiText({ id: " shop.1@okaxis ", name: "  Ravi   & Sons ", amount: "₹1,499.5", note: "Rent #3" });
+  check("a UPI code keeps the ID as typed, encodes the rest and fixes paise", made.text === "upi://pay?pa=shop.1@okaxis&pn=Ravi%20%26%20Sons&am=1499.50&cu=INR&tn=Rent%20%233", made.text);
+  check("what a made UPI code holds reads back the same", describe(made.text).rows.map((r) => r[1]).join("|") === "shop.1@okaxis|Ravi & Sons|₹1499.50|Rent #3");
+  check("a UPI code without an amount leaves it to the payer", upiText({ id: "9876543210@ybl", name: "Asha", amount: " ", note: "" }).text === "upi://pay?pa=9876543210@ybl&pn=Asha&cu=INR");
+  check("a UPI name in Telugu survives", describe(upiText({ id: "a@ybl", name: "రవి", amount: "", note: "" }).text).rows[1][1] === "రవి");
+  check("amounts are written with two decimals", ["250", "Rs. 250", "1,00,000", ".5", "007.10", "12."].map((t) => upiAmount(t).value).join() === "250.00,250.00,100000.00,0.50,7.10,12.00");
+  check("wrong amounts are refused", ["0", "0.00", "-5", "1.234", "12a", "1e5", "1234567890"].every((t) => upiAmount(t).error));
+  check("wrong UPI IDs, missing names and long notes are refused", ["", "9876543210", "a b@ybl", "a@", "@ybl", "a@b", "a@1bank", "a@ok.axis"].every((id) => upiText({ id, name: "A", amount: "", note: "" }).error) && upiText({ id: "a@ybl", name: " ", amount: "", note: "" }).error && upiText({ id: "a@ybl", name: "A", amount: "", note: "x".repeat(51) }).error);
+  check("a UPI amount over ₹1,00,000 is flagged, not refused", /1,00,000/.test(upiText({ id: "a@ybl", name: "A", amount: "150000", note: "" }).note) && !/1,00,000/.test(upiText({ id: "a@ybl", name: "A", amount: "100000", note: "" }).note));
+  check("UPI download names are plain", fileStem("upi", made.text) === "upi");
 
   const app = read("tools/qr-code/app.js");
   check("scanned text never goes in as HTML and nothing opens by itself", !/innerHTML|insertAdjacentHTML|window\.open|location\s*[.=]/.test(app));
@@ -991,7 +1001,7 @@ await section("QR code reader", async () => {
       if (got.length !== 1 || got[0] !== text(length)) wrong.push(`${level} ${length}`);
     }
   }
-  for (const sample of ["7", "00123", "31415926535", "A", "AB-1", "WIFI:T:WPA;S:Home;P:12345678;;", "a\u0001b", "ÀÉ"]) {
+  for (const sample of ["7", "00123", "31415926535", "A", "AB-1", "WIFI:T:WPA;S:Home;P:12345678;;", "upi://pay?pa=shop.1@okaxis&pn=Ravi%20%26%20Sons&am=1499.50&cu=INR&tn=Rent%20%233", "a\u0001b", "ÀÉ"]) {
     const got = await readBack(qrPixels(encodeQr(sample), 300));
     if (got[0] !== sample) wrong.push(sample);
   }

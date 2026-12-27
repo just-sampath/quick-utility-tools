@@ -32,6 +32,50 @@ export function wifiText({ name, password, security, hidden }) {
   return { text: `WIFI:T:${security};S:${escapeWifi(name)};${secret}${hidden ? "H:true;" : ""};`, note };
 }
 
+const UPI_ID = /^[a-z0-9][a-z0-9._-]{0,255}@[a-z][a-z0-9]{1,63}$/i;
+const UPI_LIMIT = 100000;
+
+export function upiAmount(input) {
+  const typed = input.replace(/[\s,₹]/g, "").replace(/^rs\.?/i, "");
+  if (!typed) return { value: "" };
+  if (!/^\d{1,9}(\.\d*)?$|^\.\d+$/.test(typed)) return { error: "Type the amount as a number, for example 250 or 1,499.50." };
+  const [whole, paise = ""] = typed.split(".");
+  if (paise.length > 2) return { error: "An amount can have at most 2 digits after the point." };
+  const value = `${BigInt(whole || "0")}.${paise.padEnd(2, "0")}`;
+  if (Number(value) <= 0) return { error: "The amount has to be more than ₹0. Leave it empty to let the payer type it." };
+  return { value };
+}
+
+export function upiText({ id, name, amount, note }) {
+  const payee = id.trim();
+  const shown = name.trim().replace(/\s+/g, " ");
+  const memo = note.trim().replace(/\s+/g, " ");
+  if (!payee) return { error: "Type the UPI ID that should receive the money." };
+  if (!UPI_ID.test(payee)) return { error: "This doesn't look like a UPI ID. It has a name, an @ and the bank's part, for example 9876543210@ybl or shop@okaxis, with no spaces. Your payment app shows yours on its profile page." };
+  if (!shown) return { error: "Type the name to show to the payer." };
+  if ([...shown].length > 99) return { error: "This name is too long. Keep it under 100 characters." };
+  if ([...memo].length > 50) return { error: "This note is too long. Some payment apps cut notes after 50 characters, so keep it to 50." };
+  const sum = upiAmount(amount);
+  if (sum.error) return { error: sum.error };
+  const parts = [`pa=${payee}`, `pn=${encodeURIComponent(shown)}`];
+  if (sum.value) parts.push(`am=${sum.value}`);
+  parts.push("cu=INR");
+  if (memo) parts.push(`tn=${encodeURIComponent(memo)}`);
+  const check = "Before you share or print it, scan it with your own UPI app, check that it shows the right name and UPI ID, then go back without paying.";
+  const over = Number(sum.value) > UPI_LIMIT ? `Most people can send at most ₹1,00,000 in one UPI payment, so ₹${rupees(sum.value)} may not go through. ` : "";
+  return {
+    text: `upi://pay?${parts.join("&")}`,
+    note: over + check,
+    hint: sum.value ? `The amount is fixed at ₹${rupees(sum.value)}, so the payer can't change it.` : "No amount is set, so the payer types it in.",
+  };
+}
+
+function rupees(value) {
+  const [whole, paise] = value.split(".");
+  const grouped = whole.length > 3 ? whole.slice(0, -3).replace(/\B(?=(\d{2})+$)/g, ",") + "," + whole.slice(-3) : whole;
+  return paise === "00" ? grouped : `${grouped}.${paise}`;
+}
+
 export function fileStem(kind, text) {
   const site = kind === "link" ? parseUrl(text)?.hostname.replace(/^www\./, "") : "";
   const stem = site || kind;
