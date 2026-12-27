@@ -3943,6 +3943,11 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   .meta-grid {
     grid-template-columns: minmax(120px, 30%) 1fr;
   }
+  .qr-made-text .meta-grid {
+    grid-template-columns: auto 1fr;
+    gap: 4px 12px;
+    align-items: baseline;
+  }
   .meta-grid dd {
     margin: 0;
   }

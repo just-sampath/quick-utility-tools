@@ -39,9 +39,13 @@ const UPI_LIMIT = 100000;
 export function upiAmount(input) {
   const raw = input.replace(ZERO_WIDTH, "").trim();
   if (!raw) return { value: "" };
-  const typed = raw.replace(/^(?:₹|rs\.?|inr)\s*/i, "").replace(/[\s,]/g, "");
-  if (!/^\d+(\.\d*)?$|^\.\d+$/.test(typed)) return { error: "Type the amount as a number, for example 250 or 1,499.50." };
-  const [whole, paise = ""] = typed.split(".");
+  const typed = raw.replace(/^(?:₹|rs\.?|inr)\s*/i, "");
+  if (!/^\d[\d,]*(\.\d*)?$|^\.\d+$/.test(typed)) return { error: "Type the amount as a number, for example 250 or 1,499.50." };
+  const [rawWhole, paise = ""] = typed.split(".");
+  if (rawWhole.includes(",") && !/^(?:\d{1,2}(?:,\d{2})*,\d{3}|\d{1,3}(?:,\d{3})+)$/.test(rawWhole)) {
+    return { error: "Type the amount as a number, for example 250 or 1,499.50. Use a dot (.) for paise, not a comma." };
+  }
+  const whole = rawWhole.replace(/,/g, "");
   if (whole.replace(/^0+/, "").length > 9) return { error: "This amount is too large. Type a smaller number." };
   if (paise.length > 2) return { error: "An amount can have at most 2 digits after the point." };
   const value = `${BigInt(whole || "0")}.${paise.padEnd(2, "0")}`;
