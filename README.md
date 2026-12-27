@@ -162,6 +162,40 @@ Turns a chat exported from WhatsApp into a dated PDF with names, times, messages
 - Telugu, Hindi, other scripts and emoji are drawn once each with the fonts on the device. Letters are saved as vector shapes and used like a font, so they stay sharp, can be searched and copied, and add little to the file: a made-up chat of 20,000 Telugu messages came to 885 pages and 2.5 MB. English text uses the PDF's built-in Helvetica.
 - In Arabic, Urdu and Hebrew, whole words can be searched, but copying a line can change the word order in some PDF apps. The wording for "file attached", "deleted" and similar is recognised in English and from the shape of the line. In other languages, a deleted message shows as the text WhatsApp wrote.
 
+### PDF to Word
+
+Creates a real DOCX with editable text from selected PDF pages. Supports password-protected input; the Word output is not encrypted. Reading order and layout are approximate. Images on text pages are not retained; optional raster pictures for image-only pages or placeholders do not perform OCR.
+
+### Bank Statement Analyser
+
+Reviews bank statement transactions locally, with categorized spending totals and export. Balance checks and unverified transaction warnings are carried through from the statement parser.
+
+### Credit Card Statement Analyser
+
+A private transaction review workspace, with a local statement history. Choose a readable INR credit card PDF, including password-protected files, and switch between imported statements without aggregating potentially overlapping billing periods.
+
+- Purchases and fees, payments, refunds, other credits and net spending are separated. Net spending is not a card bill or outstanding balance. The original amount cannot be overwritten by changing a suggested transaction type.
+- Separate Overview, Insights and Transactions views. Set a personal per-statement budget; inspect daily/monthly debits, top matching descriptions, largest transactions and repeated purchase amounts (candidates, not confirmed subscriptions). Compare each statement separately. Search by description, date, label or note; filter by label, type, review/flag, date range or amount; sort by date or amount. Select matching rows for bulk labelling, flags and review status, or open a transaction to edit its label, note and suggested classification. Export all or filtered rows with annotations to CSV (not encrypted).
+- Extracted data, names, notes, and review state are saved in localStorage when the import's Remember option is checked, including spending budgets and flags. Stale transaction editors merge disjoint field changes and display a conflict before replacing competing values. The original PDF and its password are never stored. Reimporting an identical PDF opens its existing record, preserving annotations. Temporary imports can be saved explicitly. Download a statement JSON backup and restore it without overwriting an existing record. Remove individual saved statements or clear all; storage errors are reported rather than claimed as saved.
+- The saved data is browser-specific and unencrypted. Other people using this browser can access it; turn off Remember on a shared device and export anything you want to keep before clearing storage.
+- Recognizes text PDF INR transaction tables with date/description/amount headings; common HDFC, SBI Card, ICICI, Axis and Kotak-style layouts have been tested with synthetic data only. Printed debit/credit totals are compared where available; ambiguous rows, unreadable pages and unknown formats are flagged, never silently corrected. Scanned PDFs and unsupported foreign-currency/multi-column layouts are not supported.
+
+### Fill Any PDF
+
+Adds text, dates and checkmarks over ordinary PDF pages using visual placement; original text remains selectable. New marks are images, not editable AcroForm fields. Password-protected PDFs retain encryption; changes invalidate existing certificate signatures.
+
+### PDF Form Creator
+
+Adds real editable text and checkbox AcroForm widgets to a PDF, with unique names and optional required fields. Existing form fields are preserved where supported; password-protected files keep encryption.
+
+### PDF Print Layout
+
+Arranges selected pages on A4 or Letter sheets in 1/2/4/6/9-up or folded booklet order, with margins, spacing and resolution controls. The result is a freshly rendered image PDF without selectable text, form fields, links or signatures. Protected inputs produce an unlocked output; review before sharing.
+
+### PDF Redaction
+
+Permanently masks selected areas in a new PDF. All pages are rendered into a fresh image-only PDF so underlying text and original metadata are not carried over. Review every page before sharing; selectable text, forms and certificate signatures are not preserved.
+
 ## Image tools
 
 ### Image Size Reducer
@@ -284,6 +318,10 @@ Makes QR codes for links, text, Wi-Fi and UPI payments, and shows what a code ho
 - The full content is shown as plain text and nothing opens by itself. Links also show the site they really go to, with a warning for addresses that use an `@`, look-alike letters, a bare number address, a known link shortener or plain `http`. Invisible characters are shown as codes such as `[U+202E]`. Wi-Fi and UPI payment codes are split into their parts.
 - Reading runs [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (about 340 KB from jsDelivr) in a Web Worker, fetched the first time you make or read a code. Pictures, camera frames and passwords stay on the device, and nothing is saved.
 
+### Image Redaction
+
+Permanently masks selected areas in static JPG, PNG or WebP images using opaque rectangles. Exports a new PNG with source metadata removed, not a reversible layer. Animated files are rejected, and large images may be scaled down. Review the output before sharing.
+
 ## Run locally
 
 There's no build step and no npm install: plain HTML, CSS and ES modules. Third-party engines load from jsDelivr at pinned versions, only when a tool needs them.
@@ -349,8 +387,23 @@ tools/image-metadata/          tool page and UI script (no worker)
 tools/extract-text/            tool page, UI script, OCR loader, Tesseract, photo mode and PDF text layer workers
 tools/extract-text/models/     PaddleOCR detection and recognition models (ONNX) used by photo mode
 tools/qr-code/                 tool page, UI script, QR encoder, content checks and reader worker
+tools/pdf-to-word/             PDF to editable DOCX
+tools/bank-statement-analyser/  bank statement analysis
+tools/credit-card-statement-analyser/ credit card statement analysis and annotations
+tools/fill-any-pdf/            text and marks on ordinary PDFs
+tools/pdf-form-creator/        creates editable PDF form fields
+tools/pdf-print-layout/        page arrangements for printing
+tools/pdf-redaction/           freshly rendered PDF with permanent masks
+tools/image-redaction/         image masking and export
 tests/check.mjs                dependency-free checks (node tests/check.mjs)
 tests/bank-statements.mjs      made-up bank statements for the checks
+tests/image-redaction.mjs      bounds, mask drawing and input validation
+tests/pdf-redaction.mjs        fresh redaction PDF output and geometry
+tests/pdf-print-layout.mjs     sheet geometry and booklet order
+tests/pdf-to-word.mjs          DOCX packaging and text extraction
+tests/pdf-form-creator.mjs     real qpdf AcroForm tests
+tests/statement-analysers.mjs  synthetic bank/card parsing and annotation export
+tests/credit-card-workspace.mjs  card history, local storage, filtering, editing and export
 tests/fixtures/                small JPG, PNG and WebP files carrying EXIF and GPS data
 ```
 

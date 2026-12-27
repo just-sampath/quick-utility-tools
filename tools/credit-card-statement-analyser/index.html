@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-NIbsNzMLDqTQTefGU0DvzK3YOABC6Q9wbLwYT0x2RF0=' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src data: blob:; worker-src 'self' blob:; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#e9eaec" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Your private statement workspace. Understand spending, review transactions and keep your notes in this browser. Nothing is uploaded.">
+  <title>Credit Card Statement Analyser | Quick Utility Tools</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%2317191e'/%3E%3Cpath d='M6 3.5h8.5l4 4v13H6z' fill='%23e9eaec'/%3E%3Cpath d='M14.5 3.5v4h4z' fill='%23b8235a'/%3E%3Cpath d='M9 12h6.5M9 15.5h4.5' stroke='%232453d6' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
+  <script>
+    {
+      let theme;
+      try {
+        theme = localStorage.theme;
+      } catch {}
+      document.documentElement.dataset.theme =
+        theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    }
+  </script>
+  <link rel="preload" href="../../assets/fonts/bricolage-grotesque.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="modulepreload" href="../../assets/js/common.js">
+  <link rel="modulepreload" href="../../core/pdf/files.js">
+  <link rel="modulepreload" href="../../core/pdf/messages.js">
+  <link rel="modulepreload" href="../../assets/js/pdfjs.js">
+  <link rel="modulepreload" href="../bank-statement/statement.js">
+  <link rel="modulepreload" href="../bank-statement-analyser/analysis.js">
+  <link rel="modulepreload" href="./card.js">
+  <link rel="modulepreload" href="./workspace.js">
+  <link rel="stylesheet" href="../../assets/css/style.css">
+</head>
+<body data-category="pdf">
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="../../index.html">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="mark-page" d="M6 3.5h8.5l4 4v13H6z"/><path class="mark-fold" d="M14.5 3.5v4h4z"/><path class="mark-line" d="M9 12h6.5M9 15.5h4.5"/></svg>
+        </span>
+        <span>Quick Utility Tools</span>
+      </a>
+      <div class="header-right">
+        <span class="header-badge"><span class="privacy-dot" aria-hidden="true"></span>No uploads</span>
+        <button class="theme-toggle" type="button" aria-label="Toggle dark mode">
+          <svg class="icon-moon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="tool-main container card-workspace">
+    <div class="tool-head">
+      <div class="tool-crumb">
+        <a class="back-link" href="../../index.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All tools</a>
+        <span class="tool-category-pill">PDF tools</span>
+      </div>
+      <div class="tool-head-main">
+        <span class="tool-title-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 12h8v6H8zM8 15h8M12 12v6"/></svg>
+        </span>
+        <div class="tool-title-copy">
+          <h1>Credit Card Statement Analyser</h1>
+          <p>Your private statement workspace. Understand spending, review transactions and keep your notes in this browser.</p>
+        </div>
+      </div>
+    </div>
+
+    <button class="cc-mobile-library-toggle" id="mobileLibraryToggle" type="button" aria-controls="statementLibraryPanel" aria-expanded="false"><span>Statements</span><strong>Switch or import</strong><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    <section class="cc-import cc-panel" id="statementLibraryPanel" aria-labelledby="importTitle">
+      <div class="cc-section-head">
+        <div><p class="cc-kicker">LIBRARY</p><h2 id="importTitle">Statements</h2><p class="hint">Import a text PDF, even if it is password protected.</p></div>
+        <div class="cc-head-actions"><button class="btn btn-primary" id="importBtn" type="button">+ Import statement</button><button class="btn btn-secondary" id="importSettingsToggle" type="button" hidden aria-expanded="false" aria-controls="importSettings">Import settings</button></div>
+      </div>
+      <p id="storageStatus" class="hint cc-storage-status" role="status" aria-live="polite"></p>
+      <div id="importSettings">
+      <div class="cc-storage">
+        <label class="check-row"><input type="checkbox" id="remember" checked> Remember imported statements on this browser</label>
+        <p class="hint">Only extracted transactions, labels and notes are saved locally, not the PDF or its password. Saved data is not encrypted. Uncheck on a shared device.</p>
+      </div>
+      <label class="dropzone cc-drop" id="dropzone">
+        <input type="file" id="fileInput" accept="application/pdf,.pdf" class="visually-hidden">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M12 18v-6m-3 3 3-3 3 3"/></svg>
+        <strong>Drop a credit card statement here</strong><span>or browse PDF files</span>
+      </label>
+      </div>
+      <div class="cc-importing" id="fileRow" hidden>
+        <div><strong id="fileName"></strong><p class="hint" id="fileSize"></p></div>
+        <button class="btn btn-secondary" id="clearBtn" type="button">Cancel import</button>
+      </div>
+      <form class="password-block" id="passwordBlock" hidden>
+        <label for="passwordInput">Unlock your statement</label>
+        <div class="password-row">
+          <div class="password-wrap">
+            <input class="input" type="password" id="passwordInput" autocomplete="off" placeholder="Statement password">
+            <button class="pw-toggle" type="button" data-password-toggle aria-controls="passwordInput" aria-pressed="false" aria-label="Show password">
+              <svg class="icon-eye" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg class="icon-eye-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 2 22 22M5 5C3 7 2 12 2 12s3 7 10 7c2 0 4-.5 6-2M22 12s-3-7-10-7"/></svg>
+            </button>
+          </div>
+          <button class="btn btn-primary" id="unlockBtn" type="submit">Unlock</button>
+        </div>
+        <p class="hint">Your password is used to read the PDF and is never saved.</p>
+      </form>
+      <div class="msg" id="msg" role="status" aria-live="polite" hidden></div>
+      <div class="cc-library" id="library" hidden>
+        <div class="cc-section-head"><h3>Saved &amp; temporary</h3></div>
+        <div class="cc-library-list" id="libraryList"></div>
+        <button class="btn-danger-ghost cc-clear-library" id="clearLibrary" type="button">Clear saved statements</button>
+      </div><div class="cc-library-actions"><button class="btn btn-secondary" id="restoreBackup" type="button">Restore backup</button><input id="backupInput" type="file" accept=".json,application/json" hidden></div>
+    </section>
+
+    <div id="workspace" hidden>
+      <nav class="cc-jump" aria-label="Statement workspace">
+        <button type="button" data-view="overview" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Overview</button>
+        <button type="button" data-view="insights" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18M7 17v-5M12 17V7M17 17V9"/></svg>Insights</button>
+        <button type="button" data-view="transactions" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/></svg>Transactions</button>
+      </nav>
+      <p id="workspacePersistence" class="cc-persistence-note" role="status" aria-live="polite"></p>
+      <section class="cc-panel cc-overview" data-pane="overview" aria-labelledby="statementTitle">
+        <div class="cc-section-head">
+          <div class="cc-statement-name"><p class="cc-kicker">STATEMENT OVERVIEW</p><h2 id="statementTitle"></h2><p class="hint" id="statementPeriod"></p></div>
+          <div class="cc-head-actions">
+            <button class="btn btn-primary" id="saveLocalBtn" type="button" hidden>Save on this browser</button>
+            <button class="btn btn-secondary" id="backupBtn" type="button">Backup</button><button class="btn btn-secondary" id="renameBtn" type="button">Rename</button>
+            <button class="btn-danger-ghost" id="deleteBtn" type="button">Remove</button>
+          </div>
+        </div>
+        <div class="cc-rename" id="renamePanel" hidden><label class="field-label" for="statementName">Statement name</label><input class="input" id="statementName" maxlength="100"><button class="btn btn-primary" id="saveName" type="button">Save</button><button class="btn btn-secondary" id="cancelName" type="button">Cancel</button></div>
+        <div class="cc-metrics">
+          <div class="cc-metric cc-metric-emphasis"><span>Net spending</span><strong id="netSpend"></strong><small>Debits minus refunds · not amount due</small></div>
+          <div class="cc-metric"><span>Purchases &amp; fees</span><strong id="spend"></strong><small id="feeDetail"></small></div>
+          <div class="cc-metric"><span>Refunds &amp; reversals</span><strong class="cc-credit" id="refunds"></strong><small id="otherCredits"></small></div>
+          <div class="cc-metric"><span>Card payments</span><strong id="payments"></strong><small>Excluded from spending</small></div>
+        </div>
+        <div class="cc-overview-extras">
+          <section class="cc-budget" aria-labelledby="budgetTitle">
+            <div class="cc-section-head"><div><p class="cc-kicker">YOUR TARGET</p><h3 id="budgetTitle">Spending budget</h3></div><button type="button" id="editBudgetBtn" class="btn-ghost">Set budget</button></div>
+            <p class="cc-budget-value" id="budgetStatus">Set a budget for this statement.</p>
+            <progress id="budgetProgress" max="1" value="0" hidden aria-label="Spending budget used"></progress>
+            <p class="hint" id="budgetDetail">Compared with net spending, not the bill amount.</p>
+            <form id="budgetForm" class="cc-budget-form" hidden><label class="field"><span class="field-label">Budget (₹)</span><input id="budgetInput" class="input" type="text" inputmode="decimal" maxlength="15" placeholder="e.g. 25000"></label><button class="btn btn-primary" type="submit">Save</button><button class="btn-ghost" type="button" id="clearBudget">Remove</button><button class="btn-ghost" type="button" id="cancelBudget">Cancel</button><p id="budgetError" class="hint" role="alert" hidden></p></form>
+          </section>
+          <section class="cc-review-summary" aria-labelledby="reviewTitle"><p class="cc-kicker">REVIEW QUEUE</p><h3 id="reviewTitle">Keep track of every transaction</h3><div class="cc-review-progress"><div><strong id="progressTitle"></strong><p class="hint" id="progressDetail"></p></div><progress id="reviewProgress" max="1" value="0" aria-label="Transaction review progress"></progress></div>
+          <div class="cc-queue-actions"><button type="button" id="showUnreviewed" class="cc-queue-button">Needs review <strong id="unreviewedCount"></strong></button><button type="button" id="showFlagged" class="cc-queue-button">Flagged <strong id="flaggedCount"></strong></button><button type="button" id="showUnlabelled" class="cc-queue-button">Unlabelled <strong id="unlabelledCount"></strong></button></div></section>
+        </div>
+        <section class="cc-overview-highlight" aria-labelledby="overviewHighlightsTitle"><div class="cc-section-head"><div><p class="cc-kicker">AT A GLANCE</p><h3 id="overviewHighlightsTitle">Spending highlights</h3></div><button class="btn btn-secondary" type="button" id="openInsights">Explore insights</button></div><div class="cc-highlight-grid"><div><span>Average debit</span><strong id="overviewAverage"></strong></div><div><span>Largest debit</span><strong id="overviewLargest"></strong></div><div><span>Most expensive description</span><strong id="overviewMerchant"></strong><small id="overviewMerchantAmount"></small></div></div><div class="cc-overview-chart"><h3>Recent spending days</h3><p class="hint" id="overviewChartHint"></p><div id="overviewChart" class="cc-chart" aria-live="off"></div></div></section>
+        <details class="info-disclosure cc-verification"><summary id="verificationTitle">Statement checks</summary><p class="hint" id="verificationLead"></p><ul class="bs-notes" id="warnings"></ul></details>
+      </section>
+
+      <section class="cc-panel cc-breakdown" data-pane="insights" hidden aria-labelledby="breakdownTitle">
+        <div class="cc-section-head"><div><p class="cc-kicker">SPENDING INTELLIGENCE</p><h2 id="breakdownTitle">Where your money went</h2><p class="hint">Explore the full selected statement. Select a merchant or label to review its transactions.</p></div></div>
+        <div class="cc-insight-strip"><div><span>Average debit</span><strong id="averageDebit"></strong></div><div><span>Days with spending</span><strong id="activeDays"></strong></div><div><span>Largest debit</span><strong id="largestDebit"></strong></div></div>
+        <div class="cc-breakdown-grid">
+          <div class="cc-insight-card"><h3>Daily spending</h3><p class="hint" id="dailyHint"></p><div id="dailyChart" class="cc-chart"></div><details class="cc-daily-detail"><summary>View daily amounts</summary><ul id="dailyTotals" class="cc-bars cc-daily-bars"></ul></details></div>
+          <div class="cc-insight-card"><h3>Top merchants / descriptions</h3><p class="hint">Grouped by matching statement descriptions, not inferred merchant names.</p><ul id="merchantTotals" class="cc-bars"></ul></div>
+          <div class="cc-insight-card"><h3>Debits by your label</h3><p class="hint">Tap a label to drill down.</p><ul id="categoryTotals" class="cc-bars"></ul></div>
+          <div class="cc-insight-card"><h3>Month by month</h3><p class="hint">Payments and refunds are shown separately.</p><ul id="monthlyTotals" class="cc-bars"></ul></div>
+          <div class="cc-insight-card"><h3>Largest transactions</h3><p class="hint">Open a transaction to review or flag it.</p><ul id="largestTransactions" class="cc-insight-list"></ul></div>
+          <div class="cc-insight-card"><h3>Repeated purchase amounts</h3><p class="hint">Same description and amount on different dates. These are candidates to check, not confirmed subscriptions.</p><ul id="repeatTransactions" class="cc-insight-list"></ul></div>
+        </div>
+        <details class="info-disclosure cc-compare" id="comparePanel"><summary>Compare your statements</summary><p class="hint">Each statement is shown independently. Periods or cards may overlap; totals are not combined.</p><ul id="statementComparison" class="cc-insight-list"></ul></details>
+      </section>
+
+      <section class="cc-panel cc-transactions" data-pane="transactions" hidden aria-labelledby="transactionsTitle">
+        <div class="cc-section-head"><div><p class="cc-kicker">REVIEW</p><h2 id="transactionsTitle">Transactions</h2><p class="hint" id="filterStatus"></p></div><div class="cc-head-actions"><button class="btn btn-secondary" id="exportAll" type="button">Export statement CSV</button><button class="btn btn-secondary" id="exportFiltered" type="button">Export filtered</button></div></div>
+        <div class="cc-filters">
+          <label class="cc-search"><span class="field-label">Search</span><input class="input" type="search" id="search" placeholder="Merchant, note, label…"></label>
+          <label><span class="field-label">Type</span><select class="input" id="kindFilter"><option value="">All types</option></select></label>
+          <label><span class="field-label">Label</span><select class="input" id="labelFilter"><option value="">All labels</option></select></label>
+          <label><span class="field-label">Review</span><select class="input" id="reviewFilter"><option value="">All transactions</option><option value="unreviewed">Needs review</option><option value="reviewed">Reviewed</option></select></label>
+          <label><span class="field-label">Sort</span><select class="input" id="sort"><option value="date-desc">Newest first</option><option value="date-asc">Oldest first</option><option value="amount-desc">Largest amount</option><option value="amount-asc">Smallest amount</option></select></label>
+          <label><span class="field-label">Flag</span><select class="input" id="flagFilter"><option value="">Any flag</option><option value="flagged">Flagged</option><option value="unflagged">Not flagged</option></select></label>
+          <button class="btn-ghost cc-reset" id="resetFilters" type="button">Reset</button>
+        </div>
+        <details class="cc-advanced info-disclosure"><summary>Filter by date or amount</summary><div class="cc-advanced-grid"><label><span class="field-label">From</span><input class="input" type="date" id="fromDate"></label><label><span class="field-label">To</span><input class="input" type="date" id="toDate"></label><label><span class="field-label">Min amount (₹)</span><input class="input" type="number" min="0" step="0.01" id="minAmount"></label><label><span class="field-label">Max amount (₹)</span><input class="input" type="number" min="0" step="0.01" id="maxAmount"></label></div><p id="rangeError" class="hint" role="alert" hidden></p></details>
+        <div class="cc-merchant-filter" id="merchantFilterChip" hidden><span id="merchantFilterText"></span><button class="btn-ghost" id="clearMerchant" type="button">Clear merchant</button></div>
+        <div class="cc-filter-totals"><span>Filtered debits <strong id="filteredDebits"></strong></span><span>Filtered credits <strong id="filteredCredits"></strong></span><span>Filtered net spend <strong id="filteredSpend"></strong></span></div>
+        <div class="cc-bulk">
+          <label class="check-row"><input type="checkbox" id="selectAll"> Select matching</label>
+          <span id="selectionCount" class="hint">0 selected</span>
+          <div class="cc-bulk-actions" id="bulkActions" hidden>
+            <input class="input" id="bulkLabel" placeholder="Custom label" list="knownLabels" maxlength="80" aria-label="Label for selected transactions">
+            <button class="btn btn-secondary" id="applyLabel" type="button" disabled>Apply label</button>
+            <button class="btn btn-secondary" id="clearLabel" type="button">Clear label</button>
+            <button class="btn btn-secondary" id="markReviewed" type="button">Mark reviewed</button>
+            <button class="btn btn-secondary" id="markUnreviewed" type="button">Undo review</button><button class="btn btn-secondary" id="flagSelected" type="button">Flag selected</button><button class="btn btn-secondary" id="unflagSelected" type="button">Clear flags</button>
+          </div>
+        </div>
+        <datalist id="knownLabels"></datalist>
+        <div class="cc-table-wrap">
+          <table class="cc-table" aria-label="Credit card transactions">
+            <thead><tr><th scope="col">Select</th><th scope="col">Date &amp; transaction</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Your label / note</th><th scope="col">Review</th></tr></thead>
+            <tbody id="transactionRows"></tbody>
+          </table>
+          <p class="cc-empty" id="noRows" hidden>No transactions match these filters.</p>
+        </div>
+        <div class="cc-more"><button class="btn btn-secondary" id="moreBtn" type="button" hidden>Show more</button></div>
+      </section>
+
+
+    </div>
+
+    <dialog id="editDialog" class="cc-dialog" aria-labelledby="dialogTitle">
+      <form method="dialog" id="editForm">
+        <div class="cc-section-head"><div><p class="cc-kicker">TRANSACTION DETAIL</p><h2 id="dialogTitle">Review transaction</h2></div><button type="button" id="dialogClose" class="btn-ghost" aria-label="Close">×</button></div>
+        <p id="editMerchant" class="cc-merchant"></p><p id="editAmount" class="hint"></p>
+        <label class="field"><span class="field-label">Custom label</span><input id="editLabel" class="input" list="knownLabels" maxlength="80" placeholder="e.g. Family, Reimbursable"></label>
+        <label class="field"><span class="field-label">Your notes</span><textarea id="editNote" class="input" rows="4" maxlength="2000" placeholder="Add anything you want to remember"></textarea></label>
+        <label class="field"><span class="field-label">Transaction type</span><select id="editKind" class="input"></select><span class="hint">Change the suggested classification without changing the original amount.</span></label>
+        <label class="check-row"><input id="editReviewed" type="checkbox"> Mark as reviewed</label>
+        <label class="check-row"><input id="editFlagged" type="checkbox"> Flag for follow-up</label>
+        <div class="cc-conflict" id="editConflict" role="alert" hidden><p id="editConflictText"></p><button id="useSavedEdit" class="btn btn-secondary" type="button">Use saved values for conflicts</button></div>
+        <div class="cc-dialog-actions"><button class="btn btn-secondary" type="button" id="cancelEdit">Cancel</button><button class="btn btn-primary" type="submit">Save changes</button></div>
+      </form>
+    </dialog>
+    <details class="info-disclosure cc-limits"><summary>Supported files, privacy &amp; limits</summary><p>Recognises readable INR transaction tables with date, description and amount columns. Common HDFC, SBI Card and ICICI-style layouts have been tested only with synthetic statements. Scans, unsupported columns and ambiguous foreign-currency lines may need manual review. Amounts are never silently corrected. Classification is a suggestion; this tool does not calculate your actual bill or due amount.</p><p>Local storage is browser-specific and unencrypted. Clearing browser data removes your saved statements. Export a CSV or statement backup before deleting anything. The original PDF and password are never stored; extracted transaction details may still contain sensitive information.</p></details>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">© Quick Utility Tools. Files never leave your device.</div>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

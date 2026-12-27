@@ -6,6 +6,7 @@ import zlib from "node:zlib";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { testPdfFormCreator } from "./pdf-form-creator.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FIXTURES = path.join(ROOT, "tests", "fixtures");
@@ -1397,12 +1398,15 @@ async function activePdf() {
 await section("PDF tools (real worker files on the pinned qpdf build)", async () => {
   const engine = await cachedEngine();
   const plain = await samplePdf();
+  await testPdfFormCreator({check,loadWorker,engine,buf,longPdf,formPdf,inspectPdf});
   const remover = loadWorker("tools/pdf-password-remover/decrypt-worker.js", engine);
   const adder = loadWorker("tools/pdf-password-adder/encrypt-worker.js", engine);
   const mergeSplit = loadWorker("tools/pdf-merge-split/merge-split-worker.js", engine);
   const organizer = loadWorker("tools/pdf-page-organizer/organize-worker.js", engine);
   const signer = loadWorker("tools/pdf-sign/sign-worker.js", engine);
   Object.assign(signer.ctx, { atob, btoa });
+  const xfaInspection = await signer.run({ op:"inspect", bytes:buf(await formPdf({ acro:"/XFA (x)" })) });
+  check("Fill Any PDF detects XFA rather than stamping an unsupported preview", xfaInspection.ok && xfaInspection.xfa === true);
   const metadata = loadWorker("tools/pdf-metadata-editor/metadata-worker.js", engine);
   const safety = loadWorker("tools/pdf-safety-check/safety-worker.js", engine);
   const reducer = loadWorker("tools/pdf-size-reducer/compress-worker.js", engine);
@@ -3747,6 +3751,17 @@ await section("QR Code UPI page", async () => {
       terminate() {}
     },
   });
+});
+
+await section("New utility tests", () => {
+  for (const name of ["image-redaction", "pdf-redaction", "pdf-print-layout", "pdf-to-word", "statement-analysers", "credit-card-workspace"]) {
+    try {
+      execFileSync(process.execPath, [path.join(ROOT, "tests", name + ".mjs")], { stdio: "pipe" });
+      check(name + " focused tests", true);
+    } catch (e) {
+      check(name + " focused tests", false, String(e.stdout || "") + String(e.stderr || ""));
+    }
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
