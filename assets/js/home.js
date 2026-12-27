@@ -76,6 +76,7 @@ function remember(id) {
 function decorate(card, el = card.el) {
   const wrap = document.createElement("div");
   wrap.className = "workspace-card";
+  wrap.dataset.toolGroup = card.group;
   const star = document.createElement("button");
   star.className = "favorite-button";
   star.type = "button";
