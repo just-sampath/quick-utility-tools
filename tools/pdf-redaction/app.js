@@ -229,7 +229,7 @@ async function save() {
   sync();
   tool.clearResult();
   const output = freshPdf();
-  let capped = false;
+  let capped = false, outputBytes = 0;
   try {
     for (let n = 1; n <= source.numPages; n++) {
       tool.showMsg("info", `Redacting page ${n} of ${source.numPages}…`, true);
@@ -245,6 +245,8 @@ async function save() {
         const r = await runner.run({ rgba: rgba.buffer, width, height, rects: marks.get(n) || [] }, [rgba.buffer]);
         if (token !== generation) return;
         if (r.error || !r.data) throw new Error("Encoding failed");
+        outputBytes += r.data.byteLength;
+        if (outputBytes > 150 * 1024 * 1024) throw new Error("The redacted copy is too large. Split the original PDF into smaller files first.");
         output.add({ width, height, data: r.data, pageWidth: v.width, pageHeight: v.height });
       } finally {
         canvas.width = canvas.height = 0;
@@ -258,8 +260,8 @@ async function save() {
     tool.showResult(bytes, "_redacted");
     const note = bytes.length > tool.file.size ? "The new file is larger than the original. " : "";
     tool.showMsg("info", note + (capped ? "Large pages were rasterized at a lower resolution. " : "") + "The redacted copy is image-only and not password protected. Verify every page before sharing.");
-  } catch {
-    if (token === generation) tool.showMsg("error", "Couldn't produce the complete redacted PDF. No partial file was saved.");
+  } catch (error) {
+    if (token === generation) tool.showMsg("error", (error.message?.startsWith("The redacted copy is too large") ? error.message + " " : "Couldn't produce the complete redacted PDF. ") + "No partial file was saved.");
   } finally {
     if (token === generation) {
       busy = false;

@@ -156,9 +156,14 @@ self.onmessage = async (e) => {
     let reply;
     if (op === "inspect") {
       const json = readPdf(q, pw);
-      reply = json
-        ? { ok: true, pages: json.pages.length, certified: pdfIsSigned(json.qpdf[1]) }
-        : { ok: false, needsPassword: !password && qpdfPasswordProblem(), wrongPassword: !!password && qpdfPasswordProblem() };
+      if (json) {
+        const objects = json.qpdf[1];
+        const root = pdfResolve(objects, objects.trailer?.value?.["/Root"]);
+        const form = pdfResolve(objects, root?.["/AcroForm"]);
+        reply = { ok: true, pages: json.pages.length, certified: pdfIsSigned(objects), xfa: Boolean(form?.["/XFA"]) };
+      } else {
+        reply = { ok: false, needsPassword: !password && qpdfPasswordProblem(), wrongPassword: !!password && qpdfPasswordProblem() };
+      }
     } else {
       reply = sign(q, pw, e.data);
     }

@@ -4,13 +4,11 @@ import { createPdfFileTool } from "../../core/pdf/single-file.js";
 import { stampMatrix } from "../pdf-sign/placement.js";
 
 const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
-const bounded = (mark,page) => ({
-  ...mark,
-  w: clamp(mark.w,Math.min(8,page.width),page.width),
-  h: clamp(mark.h,Math.min(8,page.height),page.height),
-  x: clamp(mark.x,0,Math.max(0,page.width-mark.w)),
-  y: clamp(mark.y,0,Math.max(0,page.height-mark.h)),
-});
+export const bounded = (mark,page) => {
+  const w=clamp(mark.w,Math.min(8,page.width),page.width);
+  const h=clamp(mark.h,Math.min(8,page.height),page.height);
+  return {...mark,w,h,x:clamp(mark.x,0,page.width-w),y:clamp(mark.y,0,page.height-h)};
+};
 function picture(value,w,h) {
   const canvas=document.createElement("canvas");
   const scale=Math.min(4,Math.sqrt(2e6/(w*h)));
@@ -85,9 +83,10 @@ export function startEditor(creator) {
       const vp=p.getViewport({scale:1});
       info={width:vp.width,height:vp.height,transform:vp.transform,rotation:vp.rotation};
       size();
-      const scale=Math.min(2.5,sheet.clientWidth*2/info.width,Math.sqrt(16e6/(info.width*info.height)));
+      const scale=Math.min(2.5,sheet.clientWidth*2/info.width,Math.sqrt(16e6/(info.width*info.height)),8192/info.width,8192/info.height);
       const canvas=await drawPdfPage(p,p.getViewport({scale}));
-      if(token!==renderToken)return;
+      p.cleanup();
+      if(token!==renderToken){canvas.width=canvas.height=0;return;}
       canvas.className="sg-paper";sheet.replaceChildren(canvas);
       for(const m of items.filter(m=>m.page===page))sheet.append(makeMark(m));
       $("previewMsg").textContent="";refresh();
@@ -96,7 +95,11 @@ export function startEditor(creator) {
   function layout(m){
     if(!m.el||m.page!==page||!info)return;
     Object.assign(m.el.style,{left:m.x/info.width*100+"%",top:m.y/info.height*100+"%",width:m.w/info.width*100+"%",height:m.h/info.height*100+"%"});
-    if(!creator)m.el.querySelector("img").src=picture(m.value,m.w,m.h).toDataURL();
+    if(!creator){
+      const canvas=picture(m.value,m.w,m.h);
+      m.el.querySelector("img").src=canvas.toDataURL();
+      canvas.width=canvas.height=0;
+    }
   }
   function changed(m,delta){Object.assign(m,bounded({...m,...delta},info));layout(m);tool.clearResult();refresh();}
   function makeMark(m){
@@ -166,7 +169,9 @@ export function startEditor(creator) {
         const c=picture(m.value,m.w,m.h),d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;
         const rgb=new Uint8Array(c.width*c.height*3),alpha=new Uint8Array(c.width*c.height);
         for(let i=0;i<alpha.length;i++){rgb.set(d.subarray(i*4,i*4+3),i*3);alpha[i]=d[i*4+3];}
-        return {kind:"image",width:c.width,height:c.height,rgb,alpha};
+        const result={kind:"image",width:c.width,height:c.height,rgb,alpha};
+        c.width=c.height=0;
+        return result;
       });
       payload={op:"sign",signatures,stamps:placements.map((p,i)=>({...p,sig:i}))};
     }

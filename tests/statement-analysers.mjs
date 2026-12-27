@@ -65,3 +65,12 @@ assert.equal(variants.credit,120000);
 assert.equal(variants.warnings.length,0);
 const datedTime=parseCard([page(["Kotak Mahindra Bank","Date Description Amount","03/12/2026 14:21:23 MOVIE 100.00 CR"])]);
 assert.equal(datedTime.rows[0].description,"MOVIE");
+
+const foreignHeader=parseCard([page(["Date Description Amount (CNY)","01/12/2026 STORE 25.00"])]);
+assert.equal(foreignHeader.ok,false);
+const mixedTable=parseCard([page(["Date Description Amount INR","01/12/2026 STORE 25.00","Date Description Amount (CHF)","02/12/2026 STORE 99.00"])]);
+assert.equal(mixedTable.rows.length,1);
+assert.ok(mixedTable.warnings.some(w=>w.includes("Unsupported currency")));
+const malformed=parseCard([page(["Date Description Amount INR","01/12/2026 STORE 1.234.56","02/12/2026 STORE NZD 15.00","03/12/2026 STORE 40.00","Total Debits 40.00","Total Debits 41.00"])]);
+assert.equal(malformed.rows.length,1);
+assert.ok(malformed.warnings.some(w=>w.includes("Multiple different")));

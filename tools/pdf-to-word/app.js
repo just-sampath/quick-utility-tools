@@ -114,7 +114,7 @@ async function readPage(document, number, keepImage) {
     const scale = Math.min(150 / 72, Math.sqrt(16000000 / (original.width * original.height)), 8192 / original.width, 8192 / original.height);
     const canvas = await drawPdfPage(page, page.getViewport({ scale }));
     try {
-      const image = await new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error("encode")), "image/jpeg", 0.88));
+      const image = await new Promise((resolve, reject) => canvas.toBlob(b => b?.type === "image/jpeg" ? resolve(b) : reject(new Error("encode")), "image/jpeg", 0.88));
       return { number, image, width: canvas.width, height: canvas.height };
     } finally {
       canvas.width = canvas.height = 0;
@@ -142,11 +142,15 @@ async function convert() {
   clearOutput();
   setBusy(true);
   const pages = [];
+  let imageBytes = 0;
   try {
     for (const number of picked.pages) {
       if (mine !== token) return;
       tool.showMsg("info", `Reading page ${pages.length + 1} of ${picked.pages.length}…`, true);
-      pages.push(await readPage(source, number, keepImage));
+      const page = await readPage(source, number, keepImage);
+      imageBytes += page.image?.size || 0;
+      if (imageBytes > 150 * 1024 * 1024) throw new Error("Too many image pages");
+      pages.push(page);
     }
     if (mine !== token) return;
     tool.showMsg("info", "Building the Word document…", true);

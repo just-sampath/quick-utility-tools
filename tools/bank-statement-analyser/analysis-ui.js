@@ -92,7 +92,12 @@ export function start(card) {
       const td=cell(tr,"bs-annotation",key==="label"?"Label":"Note", ""),input=document.createElement("input");
       input.type="text";input.className="input";input.value=row[key];input.maxLength=key==="label"?80:1000;
       input.setAttribute("aria-label",(key==="label"?"Label":"Note")+" for transaction "+(index+1));input.placeholder=key==="label"?"Label":"Note";
-      input.addEventListener("input",()=>{row[key]=input.value;refreshSummary();});
+      input.addEventListener("input",()=>{row[key]=input.value;});
+      input.addEventListener("change",()=>{
+        const before=currentRows;
+        refreshSummary();
+        if(before.length!==currentRows.length||before.some((r,i)=>r!==currentRows[i]))rebuild();
+      });
       td.append(input);
     }
     return tr;

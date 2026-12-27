@@ -1405,6 +1405,8 @@ await section("PDF tools (real worker files on the pinned qpdf build)", async ()
   const organizer = loadWorker("tools/pdf-page-organizer/organize-worker.js", engine);
   const signer = loadWorker("tools/pdf-sign/sign-worker.js", engine);
   Object.assign(signer.ctx, { atob, btoa });
+  const xfaInspection = await signer.run({ op:"inspect", bytes:buf(await formPdf({ acro:"/XFA (x)" })) });
+  check("Fill Any PDF detects XFA rather than stamping an unsupported preview", xfaInspection.ok && xfaInspection.xfa === true);
   const metadata = loadWorker("tools/pdf-metadata-editor/metadata-worker.js", engine);
   const safety = loadWorker("tools/pdf-safety-check/safety-worker.js", engine);
   const reducer = loadWorker("tools/pdf-size-reducer/compress-worker.js", engine);

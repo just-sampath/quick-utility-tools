@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { PREFIX, ACTIVE_KEY, makeStatement, validateStatement, readLibrary, readStatement, writeStatement, removeStatement, clearLibrary, patchRows, cardSummary, selectRows, cardCsv, fileId } from "../tools/credit-card-statement-analyser/workspace.js";
+import { PREFIX, ACTIVE_KEY, makeStatement, validateStatement, readLibrary, readStatement, writeStatement, removeStatement, clearLibrary, patchRows, cardSummary, selectRows, cardCsv, fileId, mergeEdit, parseBudget, spendingInsights } from "../tools/credit-card-statement-analyser/workspace.js";
 
 const fake = new Map();
 const storage = {
@@ -70,4 +70,41 @@ assert.equal(storage.getItem("unrelated"),"untouched");
 assert.equal(storage.getItem(ACTIVE_KEY),null);
 const hash=await fileId(new TextEncoder().encode("abc"));
 assert.equal(hash,"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+const base = r.rows[0], fromA = { ...base, label: "A label" };
+assert.deepEqual(mergeEdit(base,{...base,note:"B note"},fromA),{patch:{note:"B note"},conflicts:[]});
+assert.deepEqual(mergeEdit(base,{...base,label:"B label"},fromA),{patch:{},conflicts:["label"]});
+assert.deepEqual(mergeEdit(base,{...base,label:"A label"},fromA),{patch:{},conflicts:[]});
+assert.deepEqual(mergeEdit(base,{...base,flagged:true},{...base,reviewed:true}),{patch:{flagged:true},conflicts:[]});
+assert.equal(parseBudget("12500.09"),1250009);
+assert.equal(parseBudget("0"),0);
+for (const bad of ["-1","12.345","1e3","oops","1,000"]) assert.equal(parseBudget(bad),null);
+const flagged = patchRows({...r,budget:200000},["1"],{flagged:true});
+assert.equal(flagged.budget,200000);
+assert.equal(flagged.rows[1].flagged,true);
+assert.equal(cardSummary(flagged.rows).netSpend,s.netSpend);
+assert.deepEqual(selectRows(flagged.rows,{flag:"flagged"}).map(r=>r.id),["1"]);
+assert.deepEqual(selectRows(flagged.rows,{from:"2026-12-02",to:"2026-12-04",min:"20",max:"100"}).map(r=>r.id),["3","1"]);
+assert.deepEqual(selectRows(flagged.rows,{merchant:"gst"}).map(r=>r.id),["1"]);
+const ins = spendingInsights([...flagged.rows,{...base,id:"5",date:"2026-12-05",description:"STORE"},{...base,id:"6",date:"2026-12-05",description:"Store"}]);
+assert.equal(ins.flagged,1);
+assert.equal(ins.activeDays,3);
+assert.equal(ins.total,302000);
+assert.equal(ins.averageDebit,75500);
+assert.equal(ins.merchants[0].debit,300000);
+assert.equal(ins.repeated[0].dates.size,2);
+assert.equal(ins.repeated[0].count,3);
+assert.equal(ins.largest.length,4);
+assert.ok(cardCsv(flagged.rows).includes("Reviewed,Source,Flagged"));
+assert.equal(validateStatement(JSON.parse(JSON.stringify(flagged))).budget,200000);
 console.log("Credit card workspace tests passed");
+
+// Concurrent imports and recovery must not overwrite another tab's annotations.
+const original = writeStatement(storage, r, null);
+const remote = writeStatement(storage, patchRows(original, ["0"], { note:"another tab" }), original);
+assert.throws(() => writeStatement(storage, r, null), /changed in another tab/);
+assert.throws(() => writeStatement(storage, edited, original), /changed in another tab/);
+assert.equal(readStatement(storage, id).rows[0].note, "another tab");
+const recovered = writeStatement(storage, patchRows(remote, ["1"], { label:"recovered" }), remote);
+assert.equal(recovered.rows[0].note, "another tab");
+assert.equal(recovered.rows[1].label, "recovered");
+clearLibrary(storage);

@@ -2,7 +2,7 @@ import { parseDate, parseMoney } from "../bank-statement/statement.js";
 
 // The parser deliberately accepts only recognizable INR transaction tables.
 // An unsigned figure is a debit only in an explicitly headed card transaction table.
-const amountPattern = /(?:₹|INR|Rs\.?\s*)?\s*[(+\-−]?\s*\d[\d,]*\.\d{2}\)?\s*(?:INR\s*)?(?:[([]?\s*(?:CR|DR|CREDIT|DEBIT)\.?\s*[)\]]?)?$/i;
+const amountPattern = /(?<!\S)(?:₹|INR|Rs\.?\s*)?\s*[(+\-−]?\s*\d[\d,]*\.\d{2}\)?\s*(?:INR\s*)?(?:[([]?\s*(?:CR|DR|CREDIT|DEBIT)\.?\s*[)\]]?)?$/i;
 function lines(page) {
   const result = [];
   for (const w of [...page.words].sort((a,b) => a.y-b.y || a.x0-b.x0)) {
@@ -12,11 +12,12 @@ function lines(page) {
   }
   return result.map(l => ({ ...l, text:l.words.sort((a,b)=>a.x0-b.x0).map(w=>w.t).join(" ") }));
 }
+// Currency-qualified foreign tables must not be read as rupee amounts.
+const foreignCurrency = /\b(?:USD|EUR|GBP|AUD|CAD|AED|JPY|SGD|HKD|CHF|CNY|RMB|NZD|SAR|QAR|KWD|OMR|BHD|MYR|THB|IDR|PHP|KRW|TWD|VND|BDT|LKR|NPR|PKR|ZAR|BRL|MXN|RUB|TRY|SEK|NOK|DKK|PLN|CZK|HUF|ILS|EGP|KES|NGN|foreign currency)\b|[$€£¥₩]/i;
 function header(text) {
   return /\b(?:transaction\s+)?date\b/i.test(text) &&
     /\b(description|particulars|merchant|transaction details|transaction description)\b/i.test(text) &&
-    /\b(?:amount|amt)\b/i.test(text) && !/\b(?:usd|eur|gbp|foreign currency)\b/i.test(text) &&
-    !(/\bdebit\b/i.test(text) && /\bcredit\b/i.test(text));
+    /\b(?:amount|amt)\b/i.test(text);
 }
 function issuerName(text) {
   const names = [
@@ -44,7 +45,13 @@ export function parseCard(pages) {
       const t=l.text.trim();
       if (!issuer) issuer=issuerName(t);
       if (header(t)) {
-        sawTable=true; table=true; previous=null;
+        sawTable=true; previous=null;
+        // A later unsupported header must close the previously accepted table.
+        const unsupported = foreignCurrency.test(t) ||
+          (/\bdebit\b/i.test(t) && /\bcredit\b/i.test(t)) ||
+          /\b(?:amount|amt)\s*\(\s*(?!INR\b|RS\b)[A-Z]{3}\s*\)/i.test(t);
+        table=!unsupported;
+        if (unsupported) { warnings.push("Unsupported currency or split amount columns on page "+(i+1)+": "+t); continue; }
         const posted=/\b(?:posting|posted|value)\s+date\b/i.exec(t);
         const transaction=/\btransaction\s+date\b/i.exec(t);
         dateMode=posted ? (transaction && posted.index < transaction.index ? "posted-first" : "transaction-first") : "single";
@@ -53,7 +60,11 @@ export function parseCard(pages) {
       const total=/^(total debits|total credits|total purchases|total payments|total refunds)\s*[:\-]?\s*(?:₹|INR|Rs\.?)?\s*([\d,]+\.\d{2})(?:\s*[A-Z]{2})?$/i.exec(t);
       if (total) {
         const value=parseMoney(total[2]);
-        if (value) reported[total[1].toLowerCase()]=value.paise;
+        if (value) {
+          const key=total[1].toLowerCase();
+          if (Object.hasOwn(reported,key) && reported[key]!==value.paise) warnings.push("Multiple different printed "+key+" values; totals may describe separate sections.");
+          reported[key]=value.paise;
+        }
         continue;
       }
       if (/^(?:important information|payment options|reward points|summary|statement summary|total amount due|minimum amount due|credit limit|page\s+\d)/i.test(t)) { table=false; previous=null; continue; }
@@ -62,6 +73,7 @@ export function parseCard(pages) {
       if (!d) {
         if (amountPattern.test(t) || /\d{1,2}[-/]\d{1,2}[-/]\d{2,4}/.test(t)) {
           warnings.push("Unparsed line on page "+(i+1)+": "+t);
+          previous=null;
         } else if (previous && t && l.y-previousY <= Math.max(24, l.h*2.5) && !/^(?:transaction|domestic|international|card number|card ending|subtotal|continued|total|account|address|customer|statement|payment options|page|interest rate)\b/i.test(t)) {
           previous.description+=" "+t; previousY=l.y;
         }
@@ -77,7 +89,7 @@ export function parseCard(pages) {
       }
       const m=amountPattern.exec(rest);
       if (!m) { warnings.push("Missing or unreadable amount on page "+(i+1)+": "+t); previous=null; continue; }
-      const currency=rest.match(/\b(?:USD|EUR|GBP|AUD|CAD|AED|JPY|SGD|HKD|foreign currency)\b|[$€£¥]/i);
+      const currency=foreignCurrency.test(rest);
       const secondNumber=rest.slice(0,m.index).match(/(?:₹|INR|Rs\.?|USD|EUR)\s*\d[\d,]*\.\d{2}|\d[\d,]*\.\d{2}\s*$/i);
       const parsed=parseMoney(m[0].replace(/\bINR\b(?=\s*(?:[([]?\s*(?:CR|DR|CREDIT|DEBIT)|$))/i, "").replace(/\bCREDIT\b/i, "CR").replace(/\bDEBIT\b/i, "DR"));
       let desc=rest.slice(0,m.index).trim();

@@ -1,4 +1,7 @@
 export async function testPdfFormCreator({check,loadWorker,engine,buf,longPdf,formPdf,inspectPdf}) {
+  const { bounded } = await import("../tools/fill-any-pdf/editor.js");
+  const outside = bounded({x:99,y:99,w:1,h:1},{width:100,height:100});
+  check("Placement remains inside page after minimum-size clamping", outside.x+outside.w<=100&&outside.y+outside.h<=100);
   const creator=loadWorker("tools/pdf-form-creator/creator-worker.js",engine);
   Object.assign(creator.ctx,{btoa,atob});
   const add=loadWorker("tools/pdf-password-adder/encrypt-worker.js",engine);

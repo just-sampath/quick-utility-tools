@@ -24,7 +24,7 @@ export function validateStatement(value) {
     rows.push({
       id: row.id, date: row.date, description: string(row.description, 4000), debit: row.debit, credit: row.credit,
       kind: allowed.includes(row.kind) ? row.kind : allowed[0],
-      source: string(row.source, 100), label: labels(row), note: notes(row), reviewed: row.reviewed === true,
+      source: string(row.source, 100), label: labels(row), note: notes(row), reviewed: row.reviewed === true, flagged: row.flagged === true,
       override: allowed.includes(row.override) ? row.override : "",
     });
   }
@@ -34,7 +34,7 @@ export function validateStatement(value) {
   }
   return {
     version: 1, id: value.id, fileName: string(value.fileName, 255), name: string(value.name, 100),
-    issuer: string(value.issuer, 100), imported: Number.isFinite(value.imported) ? value.imported : 0,
+    issuer: string(value.issuer, 100), budget: validAmount(value.budget) ? value.budget : 0, imported: Number.isFinite(value.imported) ? value.imported : 0,
     rows, warnings: Array.isArray(value.warnings) ? value.warnings.filter(x => typeof x === "string").map(x => x.slice(0, 4000)).slice(0, MAX_ROWS) : [],
     reported,
   };
@@ -71,9 +71,15 @@ export function readStatement(storage, id) {
   if (!value || value.id !== id) throw new Error("Saved statement cannot be read.");
   return value;
 }
-export function writeStatement(storage, record) {
+export function writeStatement(storage, record, expected) {
   const value = validateStatement(record);
   if (!value || !/^[a-f0-9]{64}$/.test(value.id)) throw new Error("Statement cannot be saved.");
+  // Never replace a saved record that has changed since it was read.
+  // Passing null means a new import; undefined is only for unconditional callers.
+  if (expected !== undefined) {
+    const current = readStatement(storage, value.id);
+    if (JSON.stringify(current) !== JSON.stringify(expected)) throw new Error("Saved statement changed in another tab.");
+  }
   storage.setItem(PREFIX + value.id, JSON.stringify(value));
   return value;
 }
@@ -96,6 +102,50 @@ export function patchRows(record, ids, patch) {
     ...record,
     rows: record.rows.map(row => chosen.has(row.id) ? { ...row, ...patch, id: row.id } : row),
   });
+}
+// A dialog edits a snapshot, not the entire current transaction.
+export const EDIT_FIELDS = ["label", "note", "reviewed", "flagged", "override"];
+export function mergeEdit(base, draft, current) {
+  const patch = {}, conflicts = [];
+  for (const key of EDIT_FIELDS) {
+    if (draft[key] === base[key]) continue;
+    if (current[key] !== base[key] && current[key] !== draft[key]) conflicts.push(key);
+    else if (current[key] !== draft[key]) patch[key] = draft[key];
+  }
+  return { patch, conflicts };
+}
+export function parseBudget(value) {
+  const text = String(value).trim();
+  if (!text) return 0;
+  if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(text)) return null;
+  const [whole, fraction = ""] = text.split(".");
+  const paise = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  return validAmount(paise) ? paise : null;
+}
+export function spendingInsights(rows) {
+  const dates = new Map(), merchants = new Map(), repeat = new Map();
+  const debits = rows.filter(row => row.debit > 0);
+  for (const row of debits) {
+    dates.set(row.date, (dates.get(row.date) || 0) + row.debit);
+    // Do not guess merchant identity by removing digits or separators.
+    const key = row.description.trim().replace(/\s+/g, " ").toLocaleLowerCase("en-IN");
+    if (!key) continue;
+    const group = merchants.get(key) || { name: row.description, debit: 0, count: 0 };
+    group.debit += row.debit; group.count++; merchants.set(key, group);
+    if (kindOf(row) !== "Purchase") continue;
+    const repeatKey = JSON.stringify([key, row.debit]);
+    const repeated = repeat.get(repeatKey) || { name: row.description, amount: row.debit, count: 0, dates: new Set() };
+    repeated.count++; repeated.dates.add(row.date); repeat.set(repeatKey, repeated);
+  }
+  const total = debits.reduce((sum, r) => sum + r.debit, 0);
+  const dayTotals = [...dates].sort((a, b) => a[0].localeCompare(b[0]));
+  return {
+    total, activeDays: dates.size, averageDebit: debits.length ? Math.round(total / debits.length) : 0,
+    largest: [...debits].sort((a, b) => b.debit - a.debit || a.date.localeCompare(b.date)).slice(0, 5),
+    merchants: [...merchants.values()].sort((a,b) => b.debit - a.debit || a.name.localeCompare(b.name)).slice(0, 8),
+    dayTotals, repeated: [...repeat.values()].filter(r => r.dates.size > 1).sort((a,b) => b.count - a.count || b.amount - a.amount).slice(0, 8),
+    flagged: rows.filter(r => r.flagged).length, unlabelled: rows.filter(r => !r.label).length,
+  };
 }
 export function cardSummary(rows) {
   let purchases = 0, fees = 0, payments = 0, refunds = 0, otherCredits = 0, reviewed = 0;
@@ -128,11 +178,16 @@ export function dateRange(rows) {
   const dates = rows.map(r => r.date).sort();
   return { from: dates[0] || "", to: dates.at(-1) || "" };
 }
-export function selectRows(rows, { query = "", label = "", kind = "", review = "", sort = "date-desc" } = {}) {
+export function selectRows(rows, { query = "", label = "", kind = "", review = "", sort = "date-desc", flag = "", from = "", to = "", min = "", max = "", merchant = "" } = {}) {
   const q = query.trim().toLocaleLowerCase();
   const result = rows.filter(r =>
     (!q || [r.date, r.description, r.label, r.note, kindOf(r)].join(" ").toLocaleLowerCase().includes(q)) &&
     (!label || (label === "unlabelled" ? !r.label : r.label === label.slice(2))) &&
+    (!merchant || r.description.trim().replace(/\s+/g, " ").toLocaleLowerCase("en-IN") === merchant) &&
+    (!flag || (flag === "flagged" ? r.flagged : !r.flagged)) &&
+    (!from || r.date >= from) && (!to || r.date <= to) &&
+    (!min || (parseBudget(min) !== null && (r.debit || r.credit) >= parseBudget(min))) &&
+    (!max || (parseBudget(max) !== null && (r.debit || r.credit) <= parseBudget(max))) &&
     (!kind || kindOf(r) === kind) &&
     (!review || (review === "reviewed" ? r.reviewed : !r.reviewed)));
   const abs = r => r.debit || r.credit;
@@ -145,7 +200,7 @@ export function cardCsv(rows) {
     const s = String(v ?? "");
     return '"' + (/^[\s\u0000-\u001f]*[=+@-]/.test(s) ? "'" : "") + s.replace(/"/g, '""') + '"';
   };
-  return "\uFEFF" + ["Date,Description,Debit (INR),Credit (INR),Type,Label,Note,Reviewed,Source",
+  return "\uFEFF" + ["Date,Description,Debit (INR),Credit (INR),Type,Label,Note,Reviewed,Source,Flagged",
     ...rows.map(r => [text(r.date), text(r.description), (r.debit / 100).toFixed(2), (r.credit / 100).toFixed(2),
-      text(kindOf(r)), text(r.label), text(r.note), r.reviewed ? "Yes" : "No", text(r.source)].join(","))].join("\r\n") + "\r\n";
+      text(kindOf(r)), text(r.label), text(r.note), r.reviewed ? "Yes" : "No", text(r.source), r.flagged ? "Yes" : "No"].join(","))].join("\r\n") + "\r\n";
 }

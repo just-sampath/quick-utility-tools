@@ -94,7 +94,7 @@ function sync() {
 }
 
 function encode(canvas, quality) {
-  return new Promise((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("Couldn't encode the print sheet.")), "image/jpeg", quality));
+  return new Promise((resolve, reject) => canvas.toBlob(blob => blob?.type === "image/jpeg" ? resolve(blob) : reject(new Error("Couldn't encode the print sheet.")), "image/jpeg", quality));
 }
 
 async function renderSheet(source, group, settings, mine) {
