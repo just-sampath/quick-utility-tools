@@ -10,8 +10,6 @@ function syncThemeButton(button) {
 }
 
 export function initTheme(button) {
-  // Record tool IDs only, including direct links and related-tool navigation.
-  // This is independent of file processing and never reads file data.
   const toolId = document.body?.dataset?.toolId;
   if (toolId && /^[a-z0-9-]+$/.test(toolId)) {
     try {

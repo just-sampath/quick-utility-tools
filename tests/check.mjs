@@ -157,7 +157,6 @@ await section("Home page and tool lists", () => {
     const real = cards.filter((c) => filter === "all" || c.category === filter).length;
     check(`the ${filter} filter count is right before scripts run`, written === real, `${written} written, ${real} cards`);
   }
-  // Task-oriented navigation is independent of the legacy PDF/image format counts.
   const taskByTool = new Map();
   for (const [section] of home.matchAll(/<section class="tool-group"[\s\S]*?<\/section>/g)) {
     const task = /data-group="([^"]+)"/.exec(section)?.[1];
@@ -178,6 +177,8 @@ await section("Home page and tool lists", () => {
     const destinations = [...companions.matchAll(/href="\.\.\/([^/]+)\/index\.html"/g)].map(m => m[1]);
     check(id + " has two distinct valid related tools", destinations.length === 2 && new Set(destinations).size === 2 && destinations.every(to => to !== id && tools.includes(to)));
     check(id + " has the matching illustrated tool heading", page.includes('class="tool-vignette"'));
+    const steps = /<ol class="tool-flow"[\s\S]*?<\/ol>/.exec(page)?.[0] || "";
+    check(id + " shows its three steps", (steps.match(/<li>/g) || []).length === 3);
   }
   check("all three workspace layouts are represented", Object.values(roles).every(n => n > 0));
   const [pdfPart, imagePart] = readme.slice(readme.indexOf("## PDF tools"), readme.indexOf("## Run locally")).split("## Image tools").map((part) => [...part.matchAll(/^### (.+)$/gm)].map((m) => m[1]));
@@ -216,6 +217,34 @@ await section("Shared styles and page leftovers", () => {
   const known = new Set([...css.matchAll(/^\s*(--[\w-]+):/gm)].map((m) => m[1]));
   const unknown = [...css.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]).filter((name) => !known.has(name) && !scripts.some((f) => read(f).includes(name)));
   check("every custom property in use is defined", !unknown.length, [...new Set(unknown)].join());
+  check("no height uses vh, which jumps when a phone's address bar hides", !/[\d.]vh\b/.test(css));
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "").replace(/@media[^{]*hover: ?hover[^{]*\{(?:[^{}]|\{[^{}]*\})*\}/g, "");
+  check("hover effects apply only where there is a mouse", !plain.includes(":hover"), (/[^\n]*:hover[^\n]*/.exec(plain) || [])[0]);
+  check("an open panel turns only its own arrow", !/\.info-disclosure\[open\] summary/.test(css));
+  const markup = [...pages, ...scripts].map(read).join("\n");
+  const launcher = css.slice(css.indexOf("\n.workspace-shell {"));
+  const spare = [...new Set([...launcher.replace(/\{[^{}]*\}/g, "{}").matchAll(/\.([a-z][\w-]*)/gi)].map((m) => m[1]))].filter((name) => !new RegExp(`["'\\s.\`]${name}["'\\s\`]`).test(markup));
+  check("every class the design styles is used by a page", !spare.length, spare.join());
+  for (const name of [".favorite-button", ".workspace-browse .filter-pill", ".workspace-examples button", ".app-text-button"]) check(`${name} takes a press over at least 44 px`, new RegExp(`(?:^|,\\n)${name.replace(/\./g, "\\.")}::after[^{]*\\{[^}]*height: max\\(100%, 44px\\)`, "m").test(launcher));
+  check("the home sidebar scrolls when the screen is too short for it", /\.app-launcher \.workspace-nav \{[^}]*max-height: calc\(100dvh[^}]*overflow-y: auto/.test(launcher));
+  const tiny = [...launcher.matchAll(/font(?:-size)?:[^;]* (\.\d+)rem/g)].filter((m) => Number(m[1]) < 0.75).map((m) => m[0]);
+  check("no label is set below 12 px", !tiny.length, tiny.join(" | "));
+  const tokens = (selector) => Object.fromEntries(css.split(`\n${selector} {`).slice(1).flatMap((part) => [...part.split("\n}")[0].matchAll(/(--[\w-]+): (#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]])));
+  const light = tokens(":root");
+  const dark = { ...light, ...tokens('[data-theme="dark"]') };
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const mix = (a, b, part) => a.map((v, i) => v * part + b[i] * (1 - part));
+  const luminance = (color) => color.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+  for (const [theme, t] of Object.entries({ light, dark })) {
+    for (const task of Object.keys(light).filter((name) => /^--task-[a-z]+$/.test(name))) {
+      const color = rgb(t[task]);
+      const soft = rgb(t[`${task}-soft`]);
+      const worst = Math.min(contrast(color, soft), contrast(color, rgb(t["--surface"])), contrast(color, rgb(t["--bg"])), contrast(mix(color, rgb(t["--text"]), 0.8), mix(color, soft, 0.13)));
+      check(`${task.slice(7)} text is readable in the ${theme} theme`, worst >= 4.5, worst.toFixed(2));
+    }
+    for (const rel of pages) check(`${rel} names the ${theme} background for the browser bar`, read(rel).includes(`<meta name="theme-color" content="${t["--bg"]}" media="(prefers-color-scheme: ${theme})">`));
+  }
   for (const rel of pages.slice(1)) {
     const html = read(rel);
     const js = [...localImports(path.join(path.dirname(rel), "app.js"), new Set())].map(read).join("\n");
@@ -2862,6 +2891,7 @@ function fakePage(html) {
     append(...items) {
       for (const item of items) {
         const el = item instanceof FakeElement ? item : Object.assign(new FakeElement("#text"), { text: String(item) });
+        el.remove();
         el.parentElement = this;
         this.children.push(el);
       }
@@ -2875,6 +2905,9 @@ function fakePage(html) {
     get content() { return this.attrs.content ?? { firstElementChild: this.firstElementChild }; }
     set content(v) { this.attrs.content = v; }
     contains(el) { return el === this || this.all().includes(el); }
+    insertBefore(el, next) { this.append(el); this.children.pop(); this.children.splice(this.children.indexOf(next), 0, el); }
+    prepend(el) { this.append(el); this.children.unshift(this.children.pop()); }
+    replaceWith(el) { this.parentElement.insertBefore(el, this); this.remove(); }
     remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((c) => c !== this); }
     after(el) { const list = this.parentElement.children; el.parentElement = this.parentElement; list.splice(list.indexOf(this) + 1, 0, el); }
     cloneNode() {
@@ -2918,13 +2951,14 @@ function fakePage(html) {
   }
   const root = new FakeElement("html");
   build(root, html.slice(html.indexOf("<head>")).replace(/<!--[\s\S]*?-->|<(script|style)[\s\S]*?<\/\1>/g, ""));
-  for (const el of root.querySelectorAll("select")) el.value = (el.querySelector("option[selected]") || el.querySelector("option")).attrs.value;
+  for (const el of root.querySelectorAll("select")) el.value = (el.querySelector("option[selected]") || el.querySelector("option"))?.attrs.value ?? "";
   return {
     documentElement: root,
     querySelector: (s) => root.querySelector(s),
     querySelectorAll: (s) => root.querySelectorAll(s),
     getElementById: (id) => root.all().find((el) => el.attrs.id === id) || null,
     createElement: (tag) => new FakeElement(tag),
+    createComment: () => new FakeElement("#comment"),
     addEventListener() {},
   };
 }
@@ -3551,6 +3585,154 @@ await section("Signed PDFs", async () => {
   }
   const plain = await filler.run({ op: "read", bytes: buf(await formPdf()), password: "" });
   check("a form without a signature gets no warning", plain.ok && plain.signed === false);
+});
+
+async function onHomePage(use, { saved = {}, hash = "" } = {}) {
+  const document = fakePage(read("index.html"));
+  const $ = (id) => document.getElementById(id);
+  const store = { ...saved };
+  const keys = [];
+  const windowEvents = [];
+  document.body = document.querySelector("body");
+  document.addEventListener = (type, fn) => type === "keydown" && keys.push(fn);
+  const Base = Object.getPrototypeOf(document.body);
+  Base.focus = function () { document.activeElement = this; };
+  Base.blur = function () { document.activeElement = document.body; };
+  Object.defineProperty(Base, "tagName", { get() { return this.tag.toUpperCase(); }, configurable: true });
+  const location = { hash };
+  const restore = withGlobals({
+    document,
+    location,
+    history: { pushState: (state, title, url) => (location.hash = url) },
+    window: { addEventListener: (type, fn) => windowEvents.push([type, fn]), scrollTo() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    localStorage: { getItem: (key) => store[key] ?? null, setItem: (key, value) => (store[key] = value) },
+  });
+  const seen = (el) => { for (let e = el; e; e = e.parentElement) if (e.hidden) return false; return true; };
+  const idOf = (link) => link.getAttribute("href").split("/")[2];
+  try {
+    await import(`${pathToFileURL(path.join(ROOT, "assets/js/home.js")).href}?page=${++pageCount}`);
+    await use({
+      document,
+      $,
+      store,
+      seen,
+      tools: () => [...$("toolGroups").querySelectorAll(".tool-link"), ...$("resultGrid").querySelectorAll(".tool-link")].filter(seen).map(idOf),
+      shelf: () => $("quickItems").querySelectorAll(".tool-link").filter(seen).map(idOf),
+      search(text) { $("toolSearch").value = text; $("toolSearch").fire("input"); return this.tools(); },
+      open: (id) => document.querySelector(`.app-category[data-open-group="${id}"]`).click(),
+      star: (id, root = $("resultGrid")) => root.querySelector(`[data-favorite="${id}"]`),
+      clear: () => document.querySelectorAll("[data-clear-recent]").filter(seen),
+      key: (key) => { for (const fn of keys) fn({ key, preventDefault() {} }); },
+      back: (to) => { location.hash = to; for (const [type, fn] of windowEvents) if (type === "popstate") fn(); },
+    });
+  } finally {
+    restore();
+  }
+}
+
+await section("Home page", async () => {
+  const total = fs.readdirSync(path.join(ROOT, "tools")).length;
+  await onHomePage(async (page) => {
+    const { $, document } = page;
+    check("the home view shows once the script has run", document.body.dataset.ready === "true" && page.seen($("appHome")) && !page.seen($("toolGroups")));
+    const finds = (text, id) => {
+      const found = page.search(text);
+      check(`searching "${text}" finds ${id}`, found.includes(id), found.join());
+    };
+    for (const [text, id] of [["comp", "pdf-size-reducer"], ["compre", "image-size-reducer"], ["pass", "pdf-password-adder"], ["redac", "pdf-redaction"], ["merg", "pdf-merge-split"], ["exce", "bank-statement"], ["whats", "whatsapp-chat-pdf"], ["statements", "credit-card-statement-analyser"], ["image to pdf", "images-to-pdf"], ["add password", "pdf-password-adder"], ["resi", "image-size-reducer"]]) finds(text, id);
+    check("the best match for sign comes first", page.search("sign")[0] === "pdf-sign", page.search("sign").join());
+    for (const text of ["2mb pdf", "200 KB pdf"]) check(`"${text}" finds only the exact size tool`, page.search(text).join() === "pdf-target-size", page.search(text).join());
+    check("a size is not found inside other words", !page.search("50 kb").includes("pdf-form-filler"), page.search("50 kb").join());
+    check("a word like to does not list every tool", page.search("to").length < total, String(page.search("to").length));
+    check("a search with no match says so", !page.search("zzz").length && page.seen($("toolEmpty")));
+    for (const section of document.querySelectorAll(".tool-group")) {
+      const words = section.querySelector(".group-title").textContent.toLowerCase().replace("&amp;", "").match(/[a-z]{4,}/g);
+      const own = section.querySelectorAll(".tool-link").map((el) => el.getAttribute("href").split("/")[2]);
+      for (const word of words) check(`searching "${word}" finds its whole group`, own.every((id) => page.search(word).includes(id)), page.search(word).join());
+    }
+    page.search("merge");
+    $("toolSearch").focus();
+    page.key("Escape");
+    check("Escape clears the search", $("toolSearch").value === "" && document.activeElement === $("toolSearch") && page.seen($("appHome")));
+    page.key("Escape");
+    check("and a second Escape leaves the box", document.activeElement === document.body);
+    page.key("/");
+    check("the / key goes to the search", document.activeElement === $("toolSearch"));
+  });
+  await onHomePage(async (page) => {
+    for (const section of page.document.querySelectorAll(".tool-group")) {
+      const id = section.dataset.group;
+      page.open(id);
+      const own = section.querySelectorAll(".tool-link").map((el) => el.getAttribute("href").split("/")[2]);
+      check(`the ${id} card opens its tools`, page.tools().join() === own.join(), page.tools().join());
+      page.back("");
+    }
+    check("Back returns to the home view", page.seen(page.$("appHome")));
+  });
+  await onHomePage(async (page) => {
+    check("a link to a group opens it", page.tools().length === 3 && page.tools().includes("bank-statement"), page.tools().join());
+  }, { hash: "#finance" });
+  await onHomePage(async (page) => {
+    const { $, document, store } = page;
+    page.back("#all");
+    for (const id of ["pdf-sign", "qr-code"]) page.star(id, $("toolGroups")).click();
+    check("starred tools are saved", store["qut.favoriteTools.v1"] === '["pdf-sign","qr-code"]', store["qut.favoriteTools.v1"]);
+    page.back("#favorites");
+    check("and listed under Favourites", page.tools().join() === "pdf-sign,qr-code", page.tools().join());
+    page.star("pdf-sign").focus();
+    page.star("pdf-sign").click();
+    check("removing one moves on to the next", page.tools().join() === "qr-code" && document.activeElement?.dataset.favorite === "qr-code");
+    page.star("qr-code").click();
+    check("removing the last one moves to Show all tools", store["qut.favoriteTools.v1"] === "[]" && document.activeElement === $("toolEmptyReset"));
+  });
+  const recent = { "qut.recentTools.v1": '["pdf-sign","old-tool","qr-code"]' };
+  await onHomePage(async (page) => {
+    check("recent tools show on the home view", page.shelf().join() === "pdf-sign,qr-code", page.shelf().join());
+    check("with a note on where they are kept", page.seen(page.$("quickHint")) && !page.$("quickHint").className.includes("visually-hidden") && page.$("quickHint").textContent.includes("this browser"));
+    check("and one Clear button", page.clear().length === 1);
+    page.clear()[0].click();
+    check("which empties the list", page.store["qut.recentTools.v1"] === "[]" && !page.clear().length && page.$("quickTitle").textContent === "Quick picks" && page.document.activeElement === page.$("quickMore"));
+  }, { saved: recent });
+  await onHomePage(async (page) => {
+    check("the recent view has its own Clear button", page.tools().join() === "pdf-sign,qr-code" && page.clear().length === 1);
+    page.clear()[0].click();
+    check("which leaves a way on", !page.tools().length && page.document.activeElement === page.$("toolEmptyReset"));
+  }, { saved: recent, hash: "#recent" });
+  await onHomePage(async (page) => {
+    check("damaged saved lists are ignored", page.shelf().length === 4 && page.$("favoriteCount").textContent === "0");
+  }, { saved: { "qut.recentTools.v1": "{oops", "qut.favoriteTools.v1": '{"a":1}' } });
+
+  const document = fakePage(read("tools/pdf-sign/index.html"));
+  document.body = document.querySelector("body");
+  const store = { "qut.recentTools.v1": '["qr-code","pdf-sign"]' };
+  const restore = withGlobals({ document, getComputedStyle: () => ({ getPropertyValue: () => "" }), localStorage: { getItem: (key) => store[key], setItem: (key, value) => (store[key] = value) } });
+  try {
+    const { initTheme } = await importModule("assets/js/common.js");
+    initTheme(document.querySelector(".theme-toggle"));
+    check("opening a tool puts it first in the recent list", store["qut.recentTools.v1"] === '["pdf-sign","qr-code"]', store["qut.recentTools.v1"]);
+  } finally {
+    restore();
+  }
+});
+
+await section("Statement pages", () => {
+  const cards = "tools/credit-card-statement-analyser/";
+  const document = fakePage(read(`${cards}index.html`));
+  const source = read(`${cards}app.js`);
+  const drill = source.slice(source.indexOf("function drill("), source.indexOf("\n}\n", source.indexOf("function drill(")) + 2);
+  const onShow = (id) => { for (let el = document.getElementById(id).parentElement; el; el = el.parentElement) if (el.tag === "details" && !el.open) return false; return true; };
+  const run = vm.runInNewContext(`let merchantFilter, shown; const selection = new Set(); ${drill}; drill`, { document, $: (id) => document.getElementById(id), showView() {}, renderTransactions() {} });
+  run({ merchant: "store" });
+  check("a merchant filter shows its own label and leaves the panel shut", !onShow("flagFilter"));
+  run({ flagFilter: "flagged" });
+  check("a figure that sets a filter shows the filter boxes and Reset", onShow("flagFilter") && onShow("resetFilters") && !onShow("fromDate"));
+  run({ fromDate: "2026-11-01", toDate: "2026-11-30" });
+  check("a date filter shows the date boxes too", onShow("fromDate"));
+  const layout = document.querySelector(".cc-layout");
+  check("the statements panel stays beside the results, clear of the links below", layout.children.map((el) => el.attrs.id).join() === "statementLibraryPanel,workspace" && !layout.querySelector(".tool-companions"));
+  const bank = fakePage(read("tools/bank-statement-analyser/index.html"));
+  for (const id of ["downloadBtn", "anotherBtn"]) check(`the bank analyser keeps #${id} in plain view`, !bank.getElementById(id).closest("details"));
 });
 
 await section("Page lists", async () => {

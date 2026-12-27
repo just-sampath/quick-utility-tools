@@ -5,6 +5,10 @@ const searchInput = document.getElementById("toolSearch");
 const groupsEl = document.getElementById("toolGroups");
 const results = document.getElementById("resultGrid");
 const empty = document.getElementById("toolEmpty");
+const emptyReset = document.getElementById("toolEmptyReset");
+const quickMore = document.getElementById("quickMore");
+const clearButtons = [...document.querySelectorAll("[data-clear-recent]")];
+const sidebar = document.querySelector(".workspace-nav");
 const shelf = document.getElementById("quickShelf");
 const shelfItems = document.getElementById("quickItems");
 const categoryButtons = [...document.querySelectorAll("[data-group-filter]")];
@@ -28,6 +32,7 @@ const aliases = {
   "document-scanner": "scan document photo scan pdf document perspective"
 };
 const normalize = (s) => s.toLowerCase().replace(/(\d+)\s+(kb|mb)\b/g, "$1$2").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const groupTitle = (id) => categoryButtons.find(button => button.dataset.groupFilter === id).children[1].textContent;
 const cards = sections.flatMap(section => [...section.querySelectorAll(".tool-link")].map(el => {
   const id = el.getAttribute("href").split("/")[2];
   return { el, id, group: section.dataset.group, format: el.dataset.category,
@@ -35,7 +40,8 @@ const cards = sections.flatMap(section => [...section.querySelectorAll(".tool-li
     name: normalize(el.querySelector(".tool-link-name").textContent),
     alias: normalize(aliases[id] || ""),
     keywords: normalize(el.dataset.keywords || ""),
-    description: normalize(el.querySelector(".tool-link-desc").textContent) };
+    description: normalize(el.querySelector(".tool-link-desc").textContent),
+    groupName: normalize(groupTitle(section.dataset.group)) };
 }));
 const byId = new Map(cards.map(card => [card.id, card]));
 const storageKeys = { favorites: "qut.favoriteTools.v1", recent: "qut.recentTools.v1" };
@@ -63,15 +69,17 @@ let format = "all";
 function rank(card, raw) {
   const query = normalize(raw);
   if (!query) return 0;
-  const terms = query.split(" ").filter(term => !["a", "an", "to", "the", "my", "with", "for"].includes(term));
-  if (!terms.length) return 0;
-  const fields = [card.name, card.alias, card.keywords, card.description];
+  const words = query.split(" ");
+  const named = words.filter(word => !["a", "an", "to", "the", "my", "with", "for"].includes(word));
+  const terms = named.length ? named : words;
+  const fields = [card.name, card.alias, card.keywords, card.description, card.groupName];
   let score = card.name === query ? 100 : card.alias.includes(query) ? 55 : card.name.includes(query) ? 45 : 0;
   for (const term of terms) {
     const number = /^\d+(kb|mb)$/.test(term);
-    const match = fields.findIndex(field => field.split(" ").includes(term) || (number && field.includes(term.slice(-2))));
+    const stem = number ? term.slice(-2) : term.length > 3 ? term.replace(/([^s])s$/, "$1") : term;
+    const match = fields.findIndex(field => field.split(" ").some(word => number ? word === term || word === stem : word.startsWith(stem)));
     if (match < 0) return -1;
-    score += [14, 10, 5, 2][match];
+    score += [14, 10, 5, 2, 1][match];
   }
   return score;
 }
@@ -94,8 +102,11 @@ function decorate(card, el = card.el) {
   star.addEventListener("click", () => {
     favorites = favorites.includes(card.id) ? favorites.filter(id => id !== card.id) : [...favorites, card.id];
     writeList("favorites", favorites);
-    if (group === "favorites") render();
-    else updateFavorites();
+    if (group !== "favorites") return updateFavorites();
+    const place = [...results.querySelectorAll(".favorite-button")].indexOf(star);
+    render();
+    const stars = results.querySelectorAll(".favorite-button");
+    (stars[Math.min(place, stars.length - 1)] ?? emptyReset).focus();
   });
   return wrap;
 }
@@ -110,7 +121,6 @@ function updateFavorites() {
     button.setAttribute("aria-pressed", String(pinned));
   });
 }
-// Reuse the approved home illustrations in the catalogue; no new asset requests.
 for (const section of sections) {
   const category = document.querySelector('.app-category[data-open-group="' + section.dataset.group + '"]');
   const art = category.querySelector(".category-vignette").cloneNode(true);
@@ -152,11 +162,10 @@ function renderShelf() {
   if (shelf.hidden) return;
   const ids = recent.length ? recent.slice(0, 4) : ["pdf-size-reducer", "pdf-merge-split", "image-size-reducer", "credit-card-statement-analyser"];
   document.getElementById("quickTitle").textContent = recent.length ? "Recently opened" : "Quick picks";
-  document.getElementById("quickHint").textContent = recent.length ? "Stored on this browser" : "Start with a common task";
+  document.getElementById("quickHint").textContent = recent.length ? "Kept in this browser only." : "Start with a common task.";
   shelfItems.replaceChildren(...ids.map(id => decorate(byId.get(id), byId.get(id).el.cloneNode(true))));
-  const more = document.getElementById("quickMore");
-  more.dataset.openGroup = recent.length ? "recent" : "all";
-  more.textContent = recent.length ? "View history →" : "View all →";
+  quickMore.dataset.openGroup = recent.length ? "recent" : "all";
+  quickMore.textContent = recent.length ? "View history →" : "View all →";
   if (recent.length) appHome.prepend(shelf);
   else appHome.insertBefore(shelf, appHome.querySelector(".app-trust-strip"));
 }
@@ -212,13 +221,24 @@ function render() {
     button.setAttribute("aria-pressed", String(button.dataset.filter === format));
     button.querySelector(".pill-count").textContent = String(button.dataset.filter === "all" ? ranked.length : button.dataset.filter === "pdf" ? pdfCount : imageCount);
   });
-  document.getElementById("browseTitle").textContent = query ? "Search results" : group === "all" ? "All tools" : group === "favorites" ? "Your favourites" : group === "recent" ? "Recently opened" : group === "home" ? "All tools" : categoryButtons.find(button => button.dataset.groupFilter === group).children[1].textContent;
+  document.getElementById("browseTitle").textContent = query ? "Search results" : group === "all" ? "All tools" : group === "favorites" ? "Your favourites" : group === "recent" ? "Recently opened" : group === "home" ? "All tools" : groupTitle(group);
   const single = !query && sections.find(section => section.dataset.group === group);
-  document.getElementById("browseSubtitle").textContent = matches.length + (matches.length === 1 ? " tool" : " tools") + (query ? " found" : single ? " · " + single.querySelector(".group-blurb").textContent : "");
+  document.getElementById("browseSubtitle").textContent = matches.length + (matches.length === 1 ? " tool" : " tools") + (query ? " found" : single ? " · " + single.querySelector(".group-blurb").textContent : group === "recent" && recent.length ? " · Kept in this browser only." : "");
   empty.hidden = home || matches.length > 0;
   document.getElementById("emptyMessage").textContent = group === "favorites" && !favorites.length ? "No favourites yet. Star any tool to keep it here." : group === "recent" && !recent.length ? "No recently opened tools yet. Open a tool and come back here." : "No tools match your search or filter.";
+  clearButtons.forEach(button => { button.hidden = !recent.length || Boolean(query) || !["home", "recent"].includes(group); });
   renderShelf();
   updateFavorites();
+}
+function revealGroup() {
+  const button = sidebar.querySelector('[data-group-filter="' + group + '"]').getBoundingClientRect(), box = sidebar.getBoundingClientRect();
+  if (box.height && (button.top < box.top || button.bottom > box.bottom)) sidebar.scrollTop += button.top - box.top - (box.height - button.height) / 2;
+}
+function clearRecent() {
+  recent = [];
+  writeList("recent", recent);
+  render();
+  (group === "recent" ? emptyReset : quickMore).focus();
 }
 function navigate(next) {
   if (!validGroups.has(next)) return;
@@ -234,7 +254,8 @@ document.querySelectorAll("[data-open-group]").forEach(button => button.addEvent
 pills.forEach(button => button.addEventListener("click", () => { format = button.dataset.filter; render(); }));
 searchInput.addEventListener("input", () => { format = "all"; render(); });
 document.querySelectorAll("[data-query]").forEach(button => button.addEventListener("click", () => { searchInput.value = button.dataset.query; format = "all"; render(); searchInput.focus(); }));
-document.getElementById("toolEmptyReset").addEventListener("click", () => navigate("all"));
+emptyReset.addEventListener("click", () => navigate("all"));
+clearButtons.forEach(button => button.addEventListener("click", clearRecent));
 window.addEventListener("popstate", () => { group = groupFromHash(); format = "all"; searchInput.value = ""; render(); });
 window.addEventListener("hashchange", () => { group = groupFromHash(); format = "all"; searchInput.value = ""; render(); });
 window.addEventListener("pageshow", () => { group = groupFromHash(); favorites = readList("favorites"); recent = readList("recent").slice(0,6); render(); });
@@ -243,6 +264,12 @@ document.addEventListener("keydown", event => {
   if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) && !document.activeElement?.isContentEditable) {
     event.preventDefault(); searchInput.focus(); searchInput.select();
   }
-  if (event.key === "Escape" && document.activeElement === searchInput && searchInput.value) { searchInput.value = ""; render(); }
+  if (event.key === "Escape" && document.activeElement === searchInput) {
+    if (!searchInput.value) return searchInput.blur();
+    searchInput.value = "";
+    render();
+  }
 });
 render();
+revealGroup();
+document.body.dataset.ready = "true";

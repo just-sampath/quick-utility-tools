@@ -20,8 +20,11 @@ There is NO build step and NO package.json. This is deliberate. Vanilla HTML/CSS
 ## Design system
 
 - The launcher and illustrated catalogue use the eight task groups listed in `index.html`. Every utility's body has the matching `data-task-group`, a unique `data-tool-id`, and a `data-tool-layout` of simple, editor or workspace. Reuse the shared task tokens and layout rules in `assets/css/style.css`, and keep the existing engine and control IDs unchanged.
-- Tool headings have a category breadcrumb and decorative inline SVG. Workflow guides outline steps, not live progress. Related links start independent tools; they do not transfer data. The home screen saves only valid tool IDs for favourites and recent history, with no filenames or file contents. Don't imply that a tool can work offline until installation and caching have been implemented and tested.
+- Tool headings have a category breadcrumb and decorative inline SVG. Workflow guides outline steps, not live progress. Related links start independent tools; they do not transfer data. The home screen saves only valid tool IDs for favourites and recent history, with no filenames or file contents, and says where the recent list is kept and offers to clear it. Don't imply that a tool can work offline until installation and caching have been implemented and tested.
 - Use focused simple paths, preview-first visual editors, and data-first statement workspaces. Secondary filters/export options can use native `details` disclosures when all existing controls remain accessible. Test desktop and small/mobile widths, and test active states rather than just the empty picker.
+- Home page search matches the start of each word and ignores a final s, and a size like 2 MB counts only as a whole word. Group names are searchable too. The "Home page" section of `tests/check.mjs` runs `home.js` against `index.html`, so add new home page behaviour there.
+- `index.html` holds the full tool list so the site works without scripts. With scripts on, the content stays hidden until `home.js` sets `data-ready` on the body, or for 2 seconds if it never does, so the list doesn't flash before the home view.
+- Text in a task color on its own tinted pill needs the darker mix that `.app-category-count` uses. `tests/check.mjs` checks the contrast in both themes.
 
 ## Architecture
 

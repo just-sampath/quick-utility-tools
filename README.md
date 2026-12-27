@@ -2,7 +2,7 @@
 
 Small tools that run entirely in your browser. No account, no install required, no uploads.
 
-The launcher groups tools by task, with search, favourites and recently opened tools. Only tool IDs are saved for those shortcuts, never filenames or file contents. Each utility has its own focused, task-coloured screen and related-tool links; those links open a separate workspace without transferring files. The site has not been made installable or offline-ready.
+The launcher groups tools by task, with search, favourites and recently opened tools. Only tool IDs are saved for those shortcuts, never filenames or file contents, and the recent list has a Clear button. Each utility has its own focused, task-coloured screen and related-tool links; those links open a separate workspace without transferring files. The site has not been made installable or offline-ready.
 
 **Live:** [just-sampath.github.io/quick-utility-tools](https://just-sampath.github.io/quick-utility-tools/)
 

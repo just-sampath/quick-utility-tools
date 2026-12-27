@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-NIbsNzMLDqTQTefGU0DvzK3YOABC6Q9wbLwYT0x2RF0=' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src data: blob:; worker-src 'self' blob:; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#e9eaec" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#171720" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Understand your bank cash flow, group transactions and inspect balance-check results. Nothing is uploaded.">
   <title>Bank Statement Analyser | Quick Utility Tools</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%2317191e'/%3E%3Cpath d='M6 3.5h8.5l4 4v13H6z' fill='%23e9eaec'/%3E%3Cpath d='M14.5 3.5v4h4z' fill='%23b8235a'/%3E%3Cpath d='M9 12h6.5M9 15.5h4.5' stroke='%232453d6' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
@@ -132,8 +132,9 @@
         <details class="info-disclosure bank-summary-disclosure"><summary>Spending breakdowns</summary><div class="bank-summary-grid"><section><h3>By label (filtered)</h3><ul class="bs-notes" id="categoryTotals"></ul></section>
         <section><h3>Monthly flow (filtered)</h3><ul class="bs-notes" id="monthlyTotals"></ul></section>
         <section><h3>By transaction type (filtered)</h3><ul class="bs-notes" id="kindTotals"></ul></section></div></details>
-        <p class="hint bank-annotation-note">Labels and notes stay in this tab. Export before leaving; the CSV is not encrypted.</p><details class="info-disclosure bank-export-disclosure"><summary>Export or manage statement</summary>
-        <div class="actions"><a class="btn btn-primary" href="#result" id="downloadBtn">Export all rows &amp; notes (CSV)</a><a class="btn btn-secondary" href="#result" id="csvBtn">Export filtered rows</a><button type="button" class="btn btn-secondary" id="clearNotes">Clear all labels &amp; notes</button><button type="button" class="btn btn-secondary" id="anotherBtn">Choose another PDF</button></div></details>
+        <p class="hint bank-annotation-note">Labels and notes stay in this tab. Export before leaving; the CSV is not encrypted.</p>
+        <div class="actions"><a class="btn btn-primary" href="#result" id="downloadBtn">Export all rows &amp; notes (CSV)</a><button type="button" class="btn btn-secondary" id="anotherBtn">Choose another PDF</button></div>
+        <details class="info-disclosure bank-export-disclosure"><summary>More options</summary><div class="actions"><a class="btn btn-secondary" href="#result" id="csvBtn">Export filtered rows</a><button type="button" class="btn btn-secondary" id="clearNotes">Clear all labels &amp; notes</button></div></details>
         <table class="bs-table bs-analysis" role="table" aria-label="Transactions"><thead role="rowgroup"><tr role="row"><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Debit</th><th scope="col">Credit</th><th scope="col">Label</th><th scope="col">Notes</th></tr></thead><tbody id="tableBody" role="rowgroup"></tbody></table>
         <button type="button" class="btn btn-secondary" id="moreBtn" hidden>Show more</button>
       </div>
