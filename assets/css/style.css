@@ -5532,7 +5532,9 @@ body[data-tool-layout="editor"] .po-toolbar {
 }
 body[data-tool-layout="editor"] .editor-coordinates { margin: 0 0 10px; }
 body[data-tool-layout="editor"] .editor-coordinates fieldset { padding-top: 10px; }
-body[data-tool-layout="editor"] .panel > .options > .actions:has(> #saveBtn) { position: sticky; bottom: 0; z-index: 4; padding: 10px 0; background: var(--surface); }
+@media (max-width: 1023px) {
+  body[data-tool-layout="editor"] .panel > .options > .actions:has(> #saveBtn) { position: sticky; bottom: 0; z-index: 4; padding: 10px 0; background: var(--surface); }
+}
 body[data-tool-layout="workspace"] .result.bs-result .result-stats {
   display: grid;
   grid-template-columns: repeat(auto-fit,minmax(min(100%,145px),1fr));

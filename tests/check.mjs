@@ -227,6 +227,8 @@ await section("Shared styles and page leftovers", () => {
   check("every class the design styles is used by a page", !spare.length, spare.join());
   for (const name of [".favorite-button", ".workspace-browse .filter-pill", ".workspace-examples button", ".app-text-button"]) check(`${name} takes a press over at least 44 px`, new RegExp(`(?:^|,\\n)${name.replace(/\./g, "\\.")}::after[^{]*\\{[^}]*height: max\\(100%, 44px\\)`, "m").test(launcher));
   check("the home sidebar scrolls when the screen is too short for it", /\.app-launcher \.workspace-nav \{[^}]*max-height: calc\(100dvh[^}]*overflow-y: auto/.test(launcher));
+  const wide = css.replace(/@media ?\(max-width: 1023px\) \{(?:[^{}]|\{[^{}]*\})*\}/g, "");
+  check("the button bar in the side panel keeps its own spacing on wide screens", !/:has\(> #saveBtn\)[^{]*\{[^}]*padding/.test(wide));
   const tiny = [...launcher.matchAll(/font(?:-size)?:[^;]* (\.\d+)rem/g)].filter((m) => Number(m[1]) < 0.75).map((m) => m[0]);
   check("no label is set below 12 px", !tiny.length, tiny.join(" | "));
   const tokens = (selector) => Object.fromEntries(css.split(`\n${selector} {`).slice(1).flatMap((part) => [...part.split("\n}")[0].matchAll(/(--[\w-]+): (#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]])));
