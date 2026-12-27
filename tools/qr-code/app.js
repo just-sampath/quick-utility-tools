@@ -1,6 +1,6 @@
 import { initTheme, createStatus, bindDropzone, bindWorkspaceDrop, createJobRunner } from "../../assets/js/common.js";
 import { DECODE_ERRORS, OLD_BROWSER } from "../../core/image/messages.js";
-import { linkText, wifiText, fileStem, describe, showHidden } from "./qr-content.js";
+import { linkText, wifiText, upiText, fileStem, describe, showHidden } from "./qr-content.js";
 
 initTheme(document.querySelector(".theme-toggle"));
 
@@ -48,6 +48,8 @@ function clearResults() {
   found.replaceChildren();
   preview.removeAttribute("src");
   $("madeText").textContent = "";
+  $("madeRows").replaceChildren();
+  $("madeRows").hidden = true;
   for (const url of urls) URL.revokeObjectURL(url);
   urls = [];
   hideMsg();
@@ -84,6 +86,9 @@ function content() {
       ...wifiText({ name: $("wifiName").value, password: $("wifiPassword").value, security: $("wifiSecurity").value, hidden: $("wifiHidden").checked }),
     };
   }
+  if (kind === "upi") {
+    return { kind, ...upiText({ id: $("upiId").value, name: $("upiName").value, amount: $("upiAmount").value, note: $("upiNote").value }) };
+  }
   const text = $("textInput").value;
   return text.trim() ? { kind, text } : { kind, error: "Type some text first." };
 }
@@ -109,7 +114,7 @@ function offer(link, blob, name) {
 
 async function make() {
   clearResults();
-  const { kind, text, error, note, added } = content();
+  const { kind, text, error, note, added, hint } = content();
   if (error) {
     showMsg("error", error);
     return;
@@ -130,8 +135,12 @@ async function make() {
   offer($("pngBtn"), code.png, `${stem}_qr.png`);
   offer($("svgBtn"), new Blob([code.svg], { type: "image/svg+xml" }), `${stem}_qr.svg`);
   $("madeText").textContent = showHidden(text);
+  if (kind === "upi") {
+    for (const [name, value] of describe(text).rows) $("madeRows").append(el("dt", "", name), el("dd", "", showHidden(value)));
+    $("madeRows").hidden = false;
+  }
   const smallest = Math.max(2, Math.ceil((code.modules + 8) * 0.05));
-  $("madeHint").textContent = `${added ? "https:// was added so phones open it as a link. " : ""}The PNG is ${code.width} × ${code.width} px. Print the code at least ${smallest} cm wide, and keep the white edge around it.`;
+  $("madeHint").textContent = `${added ? "https:// was added so phones open it as a link. " : ""}${hint ? hint + " " : ""}The PNG is ${code.width} × ${code.width} px. Print the code at least ${smallest} cm wide, and keep the white edge around it.`;
   const flags = [note, code.version > 24 && "This code is dense, so older phones may struggle with it. Shorter content makes a simpler code."].filter(Boolean);
   madeFlag.textContent = flags.join(" ");
   madeFlag.hidden = !flags.length;
@@ -273,14 +282,16 @@ function setKind() {
   $("linkField").hidden = kind !== "link";
   $("textField").hidden = kind !== "text";
   $("wifiFields").hidden = kind !== "wifi";
+  $("upiFields").hidden = kind !== "upi";
   $("wifiPasswordField").hidden = $("wifiSecurity").value === "nopass";
   clearResults();
 }
 
 for (const input of document.querySelectorAll('input[name="mode"]')) input.addEventListener("change", setMode);
 for (const input of document.querySelectorAll('input[name="kind"]')) input.addEventListener("change", setKind);
-for (const id of ["linkInput", "textInput", "wifiName", "wifiPassword"]) $(id).addEventListener("input", clearResults);
-for (const id of ["linkInput", "wifiName", "wifiPassword"]) $(id).addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && make());
+const UPI_INPUTS = ["upiId", "upiName", "upiAmount", "upiNote"];
+for (const id of ["linkInput", "textInput", "wifiName", "wifiPassword", ...UPI_INPUTS]) $(id).addEventListener("input", clearResults);
+for (const id of ["linkInput", "wifiName", "wifiPassword", ...UPI_INPUTS]) $(id).addEventListener("keydown", (e) => e.key === "Enter" && !e.isComposing && make());
 for (const input of [...document.querySelectorAll('input[name="level"]'), $("sizeSelect"), $("wifiHidden")]) {
   input.addEventListener("change", () => (made.hidden ? clearResults() : make()));
 }

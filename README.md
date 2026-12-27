@@ -274,9 +274,10 @@ Copies the text out of photos, screenshots and scanned PDFs, one file or many at
 
 ### QR Code Maker and Reader
 
-Makes QR codes for links, text and Wi-Fi, and shows what a code holds without opening it.
+Makes QR codes for links, text, Wi-Fi and UPI payments, and shows what a code holds without opening it.
 
-- **Make** takes a link (`https://` is added when it's missing), any text up to about 2,900 characters, or a Wi-Fi network name, security type and password. The code is drawn by a small encoder in this repo, always black on white with the white edge scanners need.
+- **Make** takes a link (`https://` is added when it's missing), any text up to about 2,900 characters, a Wi-Fi network name, security type and password, or a UPI payment. The code is drawn by a small encoder in this repo, always black on white with the white edge scanners need.
+- **UPI** takes the UPI ID that receives the money, the name to show, and an optional amount and note, and writes the standard `upi://pay` link from NPCI's linking spec, which UPI apps read when they scan a code. With an amount the payer can't change it; without one the same code works for any payment. The page refuses a UPI ID without an `@` and a bank part, writes amounts with two decimals, flags amounts over ₹1,00,000 (the usual limit for one payment) and asks you to scan the code with your own app before you share it.
 - **Damage protection** is Standard (still reads with about 15% of the code damaged), High (25%) or Highest (30%). Text too long for Standard drops to 7%.
 - Every code is read back from both finished files, and the downloads appear only when both hold exactly what you typed. The PNG uses whole pixels per square at about 500 to 3000 px, and the SVG stays sharp at any size.
 - **Read** opens JPG, PNG, WebP, HEIC and AVIF, plus GIF and BMP where the browser can, by file, drag and drop or paste. It finds up to 20 codes in one picture, including tilted and white-on-black ones. **Use the camera** scans live and stops at the first code.
