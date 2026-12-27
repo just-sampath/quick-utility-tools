@@ -229,6 +229,13 @@ await section("Shared styles and page leftovers", () => {
   check("the home sidebar scrolls when the screen is too short for it", /\.app-launcher \.workspace-nav \{[^}]*max-height: calc\(100dvh[^}]*overflow-y: auto/.test(launcher));
   const wide = css.replace(/@media ?\(max-width: 1023px\) \{(?:[^{}]|\{[^{}]*\})*\}/g, "");
   check("the button bar in the side panel keeps its own spacing on wide screens", !/:has\(> #saveBtn\)[^{]*\{[^}]*padding/.test(wide));
+  const dropzone = css.indexOf('body[data-tool-layout] .dropzone {');
+  const dragover = css.indexOf('body[data-tool-layout] .dropzone.dragover {');
+  const dragStyle = css.slice(dragover, css.indexOf("}", dragover));
+  check("the redesigned dropzone preserves its drag-over border and background", dropzone >= 0 && dragover > dropzone && ["border-style: solid", "border-color: var(--accent)", "background: var(--accent-soft)"].every(rule => dragStyle.includes(rule)));
+  check("the redesigned dropzone preserves mouse and keyboard focus feedback", css.includes('body[data-tool-layout] .dropzone:hover { border-color: var(--accent); }') && css.includes('body[data-tool-layout] .dropzone:has(input:focus-visible) { border-color: var(--accent); }'));
+  const countStyles = [...css.matchAll(/\.category-button small\s*\{([^}]+)\}/g)].map(m => m[1]);
+  check("sidebar counts inherit full-opacity navigation text", countStyles.length > 0 && countStyles.every(rule => !/\bopacity\s*:\s*(?:0?\.)\d+/.test(rule)));
   const tiny = [...launcher.matchAll(/font(?:-size)?:[^;]* (\.\d+)rem/g)].filter((m) => Number(m[1]) < 0.75).map((m) => m[0]);
   check("no label is set below 12 px", !tiny.length, tiny.join(" | "));
   const tokens = (selector) => Object.fromEntries(css.split(`\n${selector} {`).slice(1).flatMap((part) => [...part.split("\n}")[0].matchAll(/(--[\w-]+): (#[0-9a-f]{6});/g)].map((m) => [m[1], m[2]])));
@@ -239,6 +246,10 @@ await section("Shared styles and page leftovers", () => {
   const luminance = (color) => color.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
   const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
   for (const [theme, t] of Object.entries({ light, dark })) {
+    const inactive = Math.min(contrast(rgb(t["--text-secondary"]), rgb(t["--bg"])), contrast(rgb(t["--text-secondary"]), rgb(t["--surface-2"])));
+    const selected = contrast(rgb(t["--workspace-accent"]), rgb(t["--workspace-wash"]));
+    check(`inactive sidebar counts meet text contrast in the ${theme} theme`, inactive >= 4.5, inactive.toFixed(2));
+    check(`selected sidebar counts meet text contrast in the ${theme} theme`, selected >= 4.5, selected.toFixed(2));
     for (const task of Object.keys(light).filter((name) => /^--task-[a-z]+$/.test(name))) {
       const color = rgb(t[task]);
       const soft = rgb(t[`${task}-soft`]);
@@ -3638,6 +3649,15 @@ await section("Home page", async () => {
   await onHomePage(async (page) => {
     const { $, document } = page;
     check("the home view shows once the script has run", document.body.dataset.ready === "true" && page.seen($("appHome")) && !page.seen($("toolGroups")));
+    const nav = document.querySelectorAll("[data-group-filter]");
+    const pressed = (selector, target) => document.querySelector(`${selector} [data-group-filter="${target}"]`).getAttribute("aria-pressed");
+    const validPressed = () => nav.every(button => ["true", "false"].includes(button.getAttribute("aria-pressed")));
+    check("all navigation buttons have valid ARIA pressed states on home", validPressed() && pressed(".category-nav", "home") === "true" && pressed(".category-nav", "all") === "false");
+    page.open("finance");
+    check("desktop category and mobile Tools are selected for a group", validPressed() && pressed(".category-nav", "finance") === "true" && pressed(".category-nav", "all") === "false" && pressed(".app-bottom-nav", "all") === "true");
+    page.search("pdf");
+    check("search selects Tools in both navigation layouts", validPressed() && pressed(".category-nav", "all") === "true" && pressed(".app-bottom-nav", "all") === "true");
+    page.back("");
     const finds = (text, id) => {
       const found = page.search(text);
       check(`searching "${text}" finds ${id}`, found.includes(id), found.join());

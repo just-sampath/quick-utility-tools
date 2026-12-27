@@ -4537,7 +4537,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   .category-button:hover { background: var(--surface-2); }
 }
 .category-symbol { font-size: 1.17rem; font-weight: 600; width: 20px; text-align: center; flex: none; }
-.category-button small { margin-left: auto; font-size: .75rem; opacity: .72; }
+.category-button small { margin-left: auto; font-size: .75rem; }
 .workspace-privacy { font-size: .8rem; }
 .workspace-privacy .privacy-dot { display: inline-block; margin-right: 7px; }
 .workspace-privacy p { margin: 5px 0 0; }
@@ -5499,6 +5499,15 @@ body[data-tool-layout] .dropzone {
   background: linear-gradient(150deg,var(--surface),color-mix(in srgb,var(--task-soft) 34%,var(--surface)));
   padding: clamp(37px,6.5svh,66px) 24px;
   box-shadow: var(--workspace-panel-shadow);
+}
+@media (hover: hover) {
+  body[data-tool-layout] .dropzone:hover { border-color: var(--accent); }
+}
+body[data-tool-layout] .dropzone:has(input:focus-visible) { border-color: var(--accent); }
+body[data-tool-layout] .dropzone.dragover {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 body[data-tool-layout] .dropzone > svg {
   width: 40px;

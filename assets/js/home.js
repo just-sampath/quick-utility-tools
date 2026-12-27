@@ -211,7 +211,7 @@ function render() {
   }
   categoryButtons.forEach(button => {
     const target = button.dataset.groupFilter;
-    const nestedMobile = button.closest(".app-bottom-nav") && target === "all" && sections.some(section => section.dataset.group === group);
+    const nestedMobile = Boolean(button.closest(".app-bottom-nav")) && target === "all" && sections.some(section => section.dataset.group === group);
     button.setAttribute("aria-pressed", String(query ? target === "all" : target === group || nestedMobile));
   });
   const pdfCount = ranked.filter(({ card }) => card.format === "pdf").length;
