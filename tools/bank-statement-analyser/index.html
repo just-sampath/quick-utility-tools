@@ -32,7 +32,7 @@
   <link rel="modulepreload" href="../credit-card-statement-analyser/card.js">
   <link rel="stylesheet" href="../../assets/css/style.css">
 </head>
-<body data-category="pdf">
+<body data-category="pdf" data-task-group="finance" data-tool-layout="workspace" data-tool-id="bank-statement-analyser">
   <header class="site-header">
     <div class="container">
       <a class="brand" href="../../index.html">
@@ -54,19 +54,23 @@
   <main class="tool-main container tool-wide">
     <div class="tool-head">
       <div class="tool-crumb">
-        <a class="back-link" href="../../index.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All tools</a>
-        <span class="tool-category-pill">PDF tools</span>
+        <a class="back-link" href="../../index.html#all"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All tools</a>
+        <a class="tool-category-pill" href="../../index.html#finance">Money &amp; statements</a>
       </div>
       <div class="tool-head-main">
         <span class="tool-title-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 12h8v6H8zM8 15h8M12 12v6"/></svg>
         </span>
         <div class="tool-title-copy">
+          <p class="tool-mode-label">Statement workspace</p>
           <h1>Bank Statement Analyser</h1>
           <p>Understand your bank cash flow, group transactions and inspect balance-check results.</p>
         </div>
       </div>
+      <svg class="tool-vignette" viewBox="0 0 110 90" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="v-orbit" cx="58" cy="46" r="37" stroke-dasharray="2 5"/><g transform="rotate(-10 46 45)"><path class="v-paper" d="M18 9h56v66l-7-5-7 5-7-5-7 5-7-5-7 5-7-5-7 5V9Z"/><path d="M30 22h32M30 31h16M52 31h10M30 41h16M53 41h9"/><path d="M30 51h32" stroke-dasharray="3 3"/></g><circle class="v-ink" cx="74" cy="57" r="22"/><path class="v-white-line" d="M65 47h18M65 53h18M66 47c12 0 12 13 0 13h-1l14 9"/><path class="v-spark" d="m94 7 2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></svg>
     </div>
+
+    <ol class="tool-flow" aria-label="Workflow overview"><li><span class="tool-step-number">1</span><span>Import statement</span></li><li><span class="tool-step-number">2</span><span>Review &amp; label</span></li><li><span class="tool-step-number">3</span><span>Export CSV</span></li></ol>
 
     <div class="panel">
       <label class="dropzone" id="dropzone">
@@ -121,21 +125,22 @@
           <span>Net flow (credits − debits): <strong id="statNet"></strong></span>
         </div>
         <div class="field"><label class="field-label" for="search">Search description, note or date</label><input class="input" type="search" id="search" placeholder="Search transactions"></div>
-        <div class="field"><label class="field-label" for="labels">Filter by label</label><select class="input" id="labels"><option value="">All labels</option></select></div>
+        <details class="info-disclosure bank-filter-disclosure"><summary>Filters</summary><div class="field"><label class="field-label" for="labels">Filter by label</label><select class="input" id="labels"><option value="">All labels</option></select></div>
         <div class="field"><label class="field-label" for="kinds">Filter by type</label><select class="input" id="kinds"><option value="">All types</option></select></div>
-        <label class="check-row"><input type="checkbox" id="flagOnly">Only unchecked or flagged rows</label>
+        <label class="check-row"><input type="checkbox" id="flagOnly">Only unchecked or flagged rows</label></details>
         <p class="hint" id="filterStatus"></p>
-        <h3>By label (filtered)</h3><ul class="bs-notes" id="categoryTotals"></ul>
-        <h3>Monthly flow (filtered)</h3><ul class="bs-notes" id="monthlyTotals"></ul>
-        <h3>By transaction type (filtered)</h3><ul class="bs-notes" id="kindTotals"></ul>
-        <p class="hint">Labels and notes are not saved in the browser. Export your annotations before removing the file or leaving this page. The CSV is not encrypted.</p>
-        <div class="actions"><a class="btn btn-primary" href="#result" id="downloadBtn">Export all rows &amp; notes (CSV)</a><a class="btn btn-secondary" href="#result" id="csvBtn">Export filtered rows</a><button type="button" class="btn btn-secondary" id="clearNotes">Clear all labels &amp; notes</button><button type="button" class="btn btn-secondary" id="anotherBtn">Choose another PDF</button></div>
+        <details class="info-disclosure bank-summary-disclosure"><summary>Spending breakdowns</summary><div class="bank-summary-grid"><section><h3>By label (filtered)</h3><ul class="bs-notes" id="categoryTotals"></ul></section>
+        <section><h3>Monthly flow (filtered)</h3><ul class="bs-notes" id="monthlyTotals"></ul></section>
+        <section><h3>By transaction type (filtered)</h3><ul class="bs-notes" id="kindTotals"></ul></section></div></details>
+        <p class="hint bank-annotation-note">Labels and notes stay in this tab. Export before leaving; the CSV is not encrypted.</p><details class="info-disclosure bank-export-disclosure"><summary>Export or manage statement</summary>
+        <div class="actions"><a class="btn btn-primary" href="#result" id="downloadBtn">Export all rows &amp; notes (CSV)</a><a class="btn btn-secondary" href="#result" id="csvBtn">Export filtered rows</a><button type="button" class="btn btn-secondary" id="clearNotes">Clear all labels &amp; notes</button><button type="button" class="btn btn-secondary" id="anotherBtn">Choose another PDF</button></div></details>
         <table class="bs-table bs-analysis" role="table" aria-label="Transactions"><thead role="rowgroup"><tr role="row"><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Debit</th><th scope="col">Credit</th><th scope="col">Label</th><th scope="col">Notes</th></tr></thead><tbody id="tableBody" role="rowgroup"></tbody></table>
         <button type="button" class="btn btn-secondary" id="moreBtn" hidden>Show more</button>
       </div>
 
       <details class="info-disclosure"><summary>Supported files &amp; limits</summary><p>Uses the existing bank balance-check parser for supported savings and current account layouts (SBI, HDFC, ICICI, Axis, Kotak and PNB, tested on simulated statements). Other layouts are tried from column headings. Missing, unchecked or mismatching amounts are marked, never corrected. Cash flow reflects all extracted rows, not verified income or expenditure. Label your transactions to group them.</p><p>Only readable PDFs are supported. Password-protected PDFs can be opened using the correct password. Scans are not supported. Nothing is uploaded.</p>      </details>
     </div>
+    <aside class="tool-companions" aria-label="Related tools"><div class="tool-companion-heading"><strong>Related tools</strong><span>Start a separate task</span></div><div class="tool-companion-links"><a href="../bank-statement/index.html"><span>Bank Statement to Excel</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a><a href="../credit-card-statement-analyser/index.html"><span>Credit Card Statement Analyser</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a></div></aside>
   </main>
 
   <footer class="site-footer">

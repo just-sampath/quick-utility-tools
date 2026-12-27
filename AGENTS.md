@@ -17,13 +17,19 @@ There is NO build step and NO package.json. This is deliberate. Vanilla HTML/CSS
 - Browser tests: the page CSP blocks `fetch()` of local test files, so serve a copy with the CSP meta stripped for functional tests, and generate inputs in-page (canvas, hand-built PDF) for CSP-mode tests. To check browser behaviour where the page policy also applies to workers, serve `*-worker.js` with the page's policy as a `Content-Security-Policy` header.
 - PowerShell gotcha: inline `node -e "..."` breaks on quoting. Always write test scripts to files instead.
 
+## Design system
+
+- The launcher and illustrated catalogue use the eight task groups listed in `index.html`. Every utility's body has the matching `data-task-group`, a unique `data-tool-id`, and a `data-tool-layout` of simple, editor or workspace. Reuse the shared task tokens and layout rules in `assets/css/style.css`, and keep the existing engine and control IDs unchanged.
+- Tool headings have a category breadcrumb and decorative inline SVG. Workflow guides outline steps, not live progress. Related links start independent tools; they do not transfer data. The home screen saves only valid tool IDs for favourites and recent history, with no filenames or file contents. Don't imply that a tool can work offline until installation and caching have been implemented and tested.
+- Use focused simple paths, preview-first visual editors, and data-first statement workspaces. Secondary filters/export options can use native `details` disclosures when all existing controls remain accessible. Test desktop and small/mobile widths, and test active states rather than just the empty picker.
+
 ## Architecture
 
 ```
 index.html                          home page: hero + tool card grid
 assets/css/style.css                entire shared design system (CSS custom properties)
-assets/js/common.js                 shared ES module helpers (theme, job runner, status messages, dropzone, names)
-assets/js/home.js                   home page filter, search and counts
+assets/js/common.js                 shared ES module helpers (theme, recent tool IDs, job runner, status messages, dropzone, names)
+assets/js/home.js                   launcher navigation, ranked search, catalogue and local tool shortcuts
 assets/js/qpdf.js                   shared qpdf-wasm loader for workers (classic script, loaded via importScripts)
 assets/js/pdf-json.js               readers for qpdf's JSON, shared by the PDF workers (classic script, loaded via importScripts): pdfText and pdfStringBytes decode PDF strings, pdfResolve follows a reference, pdfHasObjectStreams, pdfIsSigned
 assets/js/pdf-images.js             PDF image finder/resizer shared by the size reducer and target size workers (classic script, loaded via importScripts after qpdf.js and pdf-json.js). JPEGs count whether /Filter is a name or a one-item array

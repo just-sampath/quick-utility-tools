@@ -157,6 +157,29 @@ await section("Home page and tool lists", () => {
     const real = cards.filter((c) => filter === "all" || c.category === filter).length;
     check(`the ${filter} filter count is right before scripts run`, written === real, `${written} written, ${real} cards`);
   }
+  // Task-oriented navigation is independent of the legacy PDF/image format counts.
+  const taskByTool = new Map();
+  for (const [section] of home.matchAll(/<section class="tool-group"[\s\S]*?<\/section>/g)) {
+    const task = /data-group="([^"]+)"/.exec(section)?.[1];
+    for (const match of section.matchAll(/href="\.\/tools\/([^/]+)\/index\.html"/g)) taskByTool.set(match[1], task);
+  }
+  const roles = { simple: 0, editor: 0, workspace: 0 };
+  for (const id of tools) {
+    const page = read("tools/" + id + "/index.html");
+    const body = /<body[^>]*>/.exec(page)?.[0] || "";
+    const task = taskByTool.get(id);
+    const mode = /data-tool-layout="([^"]+)"/.exec(body)?.[1];
+    check(id + " uses its correct task group", body.includes('data-task-group="' + task + '"'));
+    check(id + " has its own local history ID", body.includes('data-tool-id="' + id + '"'));
+    check(id + " has a defined tool layout", Object.hasOwn(roles, mode));
+    if (Object.hasOwn(roles, mode)) roles[mode]++;
+    check(id + " links back to all tools and its task", page.includes('href="../../index.html#all"') && page.includes('href="../../index.html#' + task + '"'));
+    const companions = /<aside class="tool-companions"[\s\S]*?<\/aside>/.exec(page)?.[0] || "";
+    const destinations = [...companions.matchAll(/href="\.\.\/([^/]+)\/index\.html"/g)].map(m => m[1]);
+    check(id + " has two distinct valid related tools", destinations.length === 2 && new Set(destinations).size === 2 && destinations.every(to => to !== id && tools.includes(to)));
+    check(id + " has the matching illustrated tool heading", page.includes('class="tool-vignette"'));
+  }
+  check("all three workspace layouts are represented", Object.values(roles).every(n => n > 0));
   const [pdfPart, imagePart] = readme.slice(readme.indexOf("## PDF tools"), readme.indexOf("## Run locally")).split("## Image tools").map((part) => [...part.matchAll(/^### (.+)$/gm)].map((m) => m[1]));
   const order = [...pdfPart, ...imagePart];
   check("every card has its README section", same(cards.map((c) => c.name), order), cards.map((c) => c.name).filter((n) => !order.includes(n)).join());

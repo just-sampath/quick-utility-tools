@@ -30,7 +30,7 @@
   <link rel="modulepreload" href="../../core/pdf/messages.js">
   <link rel="stylesheet" href="../../assets/css/style.css">
 </head>
-<body data-category="pdf">
+<body data-category="pdf" data-task-group="privacy" data-tool-layout="editor" data-tool-id="pdf-redaction">
   <header class="site-header">
     <div class="container">
       <a class="brand" href="../../index.html">
@@ -52,19 +52,23 @@
   <main class="container tool-main tool-wide">
     <div class="tool-head">
       <div class="tool-crumb">
-        <a class="back-link" href="../../index.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All tools</a>
-        <span class="tool-category-pill">PDF tools</span>
+        <a class="back-link" href="../../index.html#all"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All tools</a>
+        <a class="tool-category-pill" href="../../index.html#privacy">Privacy &amp; security</a>
       </div>
       <div class="tool-head-main">
         <span class="tool-title-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="9" rx="1"/><path d="M7 16h10m-3-3 3 3-3 3"/></svg>
         </span>
         <div class="tool-title-copy">
+          <p class="tool-mode-label">Visual editor</p>
           <h1>PDF Redaction</h1>
           <p>Cover sensitive details permanently. Save a fresh, image-only PDF with the selected area pixels removed.</p>
         </div>
       </div>
+      <svg class="tool-vignette" viewBox="0 0 110 90" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="v-orbit" cx="58" cy="46" r="37" stroke-dasharray="2 5"/><g transform="rotate(-12 46 43)"><rect class="v-paper" x="17" y="10" width="50" height="66" rx="8"/><path d="M28 25h26M28 33h21"/><rect class="v-ink" x="28" y="42" width="29" height="7" rx="2"/><path d="M28 57h23"/></g><path class="v-ink" d="M70 34 48 44v12q0 16 22 25 22-9 22-25V44L70 34Z"/><path class="v-white-line" d="m60 56 7 7 14-15"/><path class="v-spark" d="m94 7 2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></svg>
     </div>
+
+    <ol class="tool-flow" aria-label="Workflow overview"><li><span class="tool-step-number">1</span><span>Choose PDF</span></li><li><span class="tool-step-number">2</span><span>Mask private details</span></li><li><span class="tool-step-number">3</span><span>Save copy</span></li></ol>
 
     <div class="panel">
       <label class="dropzone" id="dropzone">
@@ -130,8 +134,8 @@
         </div>
         <p class="po-hint">Drag across sensitive content with a mouse or finger, or enter a rectangle below. Review every page before saving; leave some margin around private details.</p>
         <div class="sg-view"><canvas class="icr-canvas" id="preview" aria-label="PDF redaction preview; rectangle controls below provide keyboard access"></canvas></div>
-        <fieldset class="field">
-          <legend class="field-label">Add a rectangle (% of displayed page)</legend>
+        <details class="info-disclosure editor-coordinates"><summary>Precise rectangle coordinates (optional)</summary><fieldset class="field">
+          <legend class="visually-hidden">Add a rectangle (% of displayed page)</legend>
           <div class="icr-grid">
             <label>Left <input class="input" id="leftInput" type="number" min="0" max="100" step="0.1" value="10"></label>
             <label>Top <input class="input" id="topInput" type="number" min="0" max="100" step="0.1" value="10"></label>
@@ -139,13 +143,14 @@
             <label>Height <input class="input" id="heightInput" type="number" min="0.1" max="100" step="0.1" value="10"></label>
           </div>
           <button class="btn btn-secondary" id="addBtn" type="button">Add redaction</button>
-        </fieldset>
+        </fieldset></details>
         <p id="summary" class="po-hint" role="status" aria-live="polite"></p>
         <div class="actions">
           <button class="btn btn-primary" id="saveBtn" type="button">Save redacted PDF</button>
         </div>
       </section>
     </div>
+    <aside class="tool-companions" aria-label="Related tools"><div class="tool-companion-heading"><strong>Related tools</strong><span>Start a separate task</span></div><div class="tool-companion-links"><a href="../image-redaction/index.html"><span>Image Redaction</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a><a href="../pdf-metadata-editor/index.html"><span>PDF Metadata Editor</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a></div></aside>
   </main>
 
   <footer class="site-footer">

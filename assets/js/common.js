@@ -10,6 +10,17 @@ function syncThemeButton(button) {
 }
 
 export function initTheme(button) {
+  // Record tool IDs only, including direct links and related-tool navigation.
+  // This is independent of file processing and never reads file data.
+  const toolId = document.body?.dataset?.toolId;
+  if (toolId && /^[a-z0-9-]+$/.test(toolId)) {
+    try {
+      const key = "qut.recentTools.v1";
+      const previous = JSON.parse(localStorage.getItem(key) || "[]");
+      const ids = Array.isArray(previous) ? previous.filter(id => typeof id === "string" && /^[a-z0-9-]+$/.test(id)) : [];
+      localStorage.setItem(key, JSON.stringify([...new Set([toolId, ...ids])].slice(0, 6)));
+    } catch {}
+  }
   syncThemeColor();
   syncThemeButton(button);
   button.addEventListener("click", () => {

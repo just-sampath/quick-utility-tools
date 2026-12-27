@@ -29,7 +29,7 @@
   <link rel="modulepreload" href="../../assets/js/zip.js">
   <link rel="stylesheet" href="../../assets/css/style.css">
 </head>
-<body data-category="pdf">
+<body data-category="pdf" data-task-group="scan" data-tool-layout="simple" data-tool-id="pdf-image-extractor">
   <header class="site-header">
     <div class="container">
       <a class="brand" href="../../index.html">
@@ -51,19 +51,23 @@
   <main class="tool-main container">
     <div class="tool-head">
       <div class="tool-crumb">
-        <a class="back-link" href="../../index.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All tools</a>
-        <span class="tool-category-pill">PDF tools</span>
+        <a class="back-link" href="../../index.html#all"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All tools</a>
+        <a class="tool-category-pill" href="../../index.html#scan">Scan &amp; extract</a>
       </div>
       <div class="tool-head-main">
         <span class="tool-title-icon" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7"/><path d="M13 3v5h5"/><rect x="11" y="10" width="9" height="9" rx="1.5"/><circle cx="13.6" cy="13.1" r="1"/><path d="m19.2 18.2-1.8-1.8-2 1.8"/></svg>
         </span>
         <div class="tool-title-copy">
+          <p class="tool-mode-label">Quick tool</p>
           <h1>PDF Image Extractor</h1>
           <p>Saves the pictures stored in a PDF at their original quality. Pages are not redrawn.</p>
         </div>
       </div>
+      <svg class="tool-vignette" viewBox="0 0 110 90" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle class="v-orbit" cx="58" cy="46" r="37" stroke-dasharray="2 5"/><g transform="rotate(7 55 44)"><rect class="v-paper" x="28" y="12" width="49" height="63" rx="7"/><path d="M39 28h27M39 36h23M39 44h27M39 52h19"/></g><path d="M12 27V12h17m53 0h16v15M98 61v15H81M29 76H12V61" stroke-width="4"/><rect class="v-ink" x="15" y="42" width="81" height="7" rx="3.5"/><path class="v-spark" d="m94 7 2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></svg>
     </div>
+
+    <ol class="tool-flow" aria-label="Workflow overview"><li><span class="tool-step-number">1</span><span>Choose PDF</span></li><li><span class="tool-step-number">2</span><span>Find stored images</span></li><li><span class="tool-step-number">3</span><span>Download</span></li></ol>
 
     <div class="panel">
       <label class="dropzone" id="dropzone">
@@ -126,6 +130,7 @@
         </div>
       </div>
     </div>
+    <aside class="tool-companions" aria-label="Related tools"><div class="tool-companion-heading"><strong>Related tools</strong><span>Start a separate task</span></div><div class="tool-companion-links"><a href="../pdf-to-images/index.html"><span>PDF to Images</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a><a href="../image-converter/index.html"><span>Image Converter</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a></div></aside>
   </main>
 
   <template id="pageTemplate">
