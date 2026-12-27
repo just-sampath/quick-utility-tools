@@ -88,6 +88,9 @@
   --workspace-ink-line: #786d8c;
   --workspace-wash: #e9e4f5;
   --workspace-accent: #5d437f;
+  --motion-fast: 160ms;
+  --motion-route: 220ms;
+  --motion-ease: cubic-bezier(.2,.75,.25,1);
   --workspace-panel-shadow: 0 2px 3px rgba(31, 26, 43, .035), 0 10px 26px -22px rgba(31, 26, 43, .38);
   --task-compress: #345b91;
   --task-compress-soft: #e5edf9;
@@ -4699,7 +4702,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 .workspace-home .group-title .section-count { background: var(--surface-2); padding: 1px 7px; border: 1px solid var(--border); border-radius: 20px; font-size: .69em; }
 .workspace-home .group-blurb { font-size: .79rem; }
 .workspace-home .tool-list, .quick-grid { gap: 12px; }
-.workspace-card { border-radius: 16px; box-shadow: var(--workspace-panel-shadow); transition: border-color .18s, box-shadow .18s, transform .18s; }
+.workspace-card { border-radius: 16px; box-shadow: var(--workspace-panel-shadow); transition: transform var(--motion-fast) var(--motion-ease); }
 .workspace-home .tool-link { border-radius: 16px; gap: 12px; padding: 17px; min-height: 149px; }
 .workspace-home .tool-link-name { font-size: 1rem; font-weight: 700; letter-spacing: -.013em; }
 .workspace-home .tool-link-desc { font-size: .79rem; }
@@ -4857,7 +4860,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   position: relative;
   display: flex;
   flex-direction: column;
-  transition: border-color .16s,transform .16s,box-shadow .16s;
+  transition: transform var(--motion-fast) var(--motion-ease);
 }
 .app-category-top { display: flex; gap: 6px; }
 .app-category-count { border-radius: 20px; white-space: nowrap; }
@@ -5081,7 +5084,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
 .app-launcher .tool-group .tool-list, .app-launcher #resultGrid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .app-category:hover { transform: translateY(-3px); box-shadow: 0 8px 24px -18px var(--task-color); }
-  .app-category:hover .category-vignette { transform: rotate(-3deg) scale(1.06); transition: transform .18s; }
+  .app-category:hover .category-vignette { transform: rotate(-3deg) scale(1.04); }
 }
 @media (max-width: 1100px) {
   .app-launcher .workspace-shell { grid-template-columns: 180px minmax(0,1fr); gap: 22px; }
@@ -5626,3 +5629,74 @@ body[data-tool-layout="workspace"] .result.bs-result .result-stats strong { colo
   from { visibility: hidden; }
 }
 [data-theme] .app-launcher:not([data-ready]) .workspace-content { animation: launcher-wait 1ms 2s backwards; }
+
+/* Motion is optional and never controls input, file processing, or navigation.
+   Keep page loads simple; native transitions coordinate launcher state. */
+@keyframes qut-route-out { to { opacity: 0; } }
+@keyframes qut-route-in { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .category-vignette { transition: transform var(--motion-fast) var(--motion-ease); }
+  .btn, .app-text-button { transition: transform var(--motion-fast) var(--motion-ease), color var(--motion-fast), background-color var(--motion-fast), border-color var(--motion-fast); }
+  .app-category:active, .workspace-card:active { scale: .985; }
+  .app-category, .workspace-card { transition: transform var(--motion-fast) var(--motion-ease), scale var(--motion-fast) var(--motion-ease); }
+  .favorite-button { transition: scale var(--motion-fast) var(--motion-ease); }
+  .favorite-button:active { scale: .93; }
+  body[data-tool-layout] .tool-head-main,
+  body[data-tool-layout] .panel > .options:not([hidden]) {
+    animation: rise-in var(--motion-fast) var(--motion-ease);
+  }
+  .result, .msg { animation-duration: var(--motion-fast); animation-timing-function: var(--motion-ease); }
+
+  /* Isolate the search field and command panel so their position is
+     interpolated, rather than stretching the input in a root screenshot. */
+  [data-motion="route"] .app-command { view-transition-name: qut-command; }
+  [data-motion="route"] .home-search { view-transition-name: qut-search; }
+  [data-motion="route"] .hero-copy { view-transition-name: qut-copy; }
+  [data-motion="route"] .hero-art { view-transition-name: qut-art; }
+  [data-motion="route"] .site-header { view-transition-name: qut-header; }
+  [data-motion="route"] .workspace-nav { view-transition-name: qut-sidebar; }
+  [data-motion="route"] .app-bottom-nav { view-transition-name: qut-tabs; }
+  [data-motion="theme"] *, [data-motion="theme"] *::before, [data-motion="theme"] *::after {
+    transition: none !important;
+  }
+  ::view-transition { pointer-events: none; }
+  [data-motion="route"]::view-transition { background: var(--bg); }
+  /* Briefly fade the departing content before revealing the new view;
+     do not stack legible old and new text in a full-screen cross-fade. */
+  [data-motion="route"]::view-transition-old(root),
+  [data-motion="route"]::view-transition-old(qut-command),
+  [data-motion="route"]::view-transition-old(qut-copy),
+  [data-motion="route"]::view-transition-old(qut-art) {
+    animation: 70ms ease-in both qut-route-out;
+    mix-blend-mode: normal;
+  }
+  [data-motion="route"]::view-transition-new(root),
+  [data-motion="route"]::view-transition-new(qut-command),
+  [data-motion="route"]::view-transition-new(qut-copy),
+  [data-motion="route"]::view-transition-new(qut-art) {
+    animation: 150ms 60ms var(--motion-ease) both qut-route-in;
+    mix-blend-mode: normal;
+  }
+  [data-motion="route"]::view-transition-old(qut-header),
+  [data-motion="route"]::view-transition-old(qut-sidebar),
+  [data-motion="route"]::view-transition-old(qut-tabs),
+  [data-motion="route"]::view-transition-old(qut-search) { animation: none; opacity: 0; }
+  [data-motion="route"]::view-transition-new(qut-header),
+  [data-motion="route"]::view-transition-new(qut-sidebar),
+  [data-motion="route"]::view-transition-new(qut-tabs),
+  [data-motion="route"]::view-transition-new(qut-search) { animation: none; opacity: 1; }
+  ::view-transition-group(root),
+  ::view-transition-group(qut-command),
+  ::view-transition-group(qut-search),
+  ::view-transition-group(qut-copy),
+  ::view-transition-group(qut-art) {
+    animation-duration: var(--motion-route);
+    animation-timing-function: var(--motion-ease);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
+  }
+}

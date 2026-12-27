@@ -9,6 +9,62 @@ function syncThemeButton(button) {
   button.title = label;
 }
 
+// View transitions are a visual enhancement only. Finish a pending update before
+// accepting another interaction so rapid clicks never drop or replay state.
+let activeMotion = null;
+
+export function settleMotion() {
+  const motion = activeMotion;
+  if (!motion) return;
+  activeMotion = null;
+  clearTimeout(motion.timer);
+  motion.apply();
+  motion.transition?.skipTransition();
+  delete document.documentElement.dataset.motion;
+}
+
+export function animateChange(update, kind) {
+  settleMotion();
+  const reduced = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (typeof document.startViewTransition !== "function" || reduced || document.visibilityState === "hidden") {
+    update();
+    if (!reduced && document.visibilityState !== "hidden" && kind === "route") {
+      // Older browsers still get a small entrance without delaying the update.
+      document.querySelector?.(".workspace-content")?.animate?.(
+        [{ opacity: 0.92, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }],
+        { duration: 160, easing: "cubic-bezier(.2,.75,.25,1)" }
+      );
+    }
+    return;
+  }
+  const root = document.documentElement;
+  let applied = false;
+  const motion = { apply() {
+    if (applied) return;
+    applied = true;
+    update();
+  }, transition: null, timer: null };
+  const done = () => {
+    clearTimeout(motion.timer);
+    if (activeMotion !== motion) return;
+    activeMotion = null;
+    delete root.dataset.motion;
+  };
+  root.dataset.motion = kind;
+  activeMotion = motion;
+  try {
+    motion.transition = document.startViewTransition(motion.apply);
+    // A backgrounded or interrupted browser may delay capture. The UI must
+    // always commit; keep the visual enhancement bounded.
+    motion.timer = setTimeout(() => { if (activeMotion === motion) settleMotion(); }, 500);
+    motion.transition.ready.catch(() => {});
+    motion.transition.finished.then(done, done);
+  } catch {
+    done();
+    motion.apply();
+  }
+}
+
 export function initTheme(button) {
   const toolId = document.body?.dataset?.toolId;
   if (toolId && /^[a-z0-9-]+$/.test(toolId)) {
@@ -21,7 +77,7 @@ export function initTheme(button) {
   }
   syncThemeColor();
   syncThemeButton(button);
-  button.addEventListener("click", () => {
+  button.addEventListener("click", () => animateChange(() => {
     const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
     syncThemeColor();
@@ -29,7 +85,7 @@ export function initTheme(button) {
     try {
       localStorage.setItem("theme", next);
     } catch {}
-  });
+  }, "theme"));
 }
 
 export function formatBytes(n, kilo = 1024, limit = 0) {
