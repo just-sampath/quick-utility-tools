@@ -47,3 +47,21 @@ assert.equal(filterRows(rows,"GROCERIES","","",false).length,2);
 assert.equal(filterRows(rows,"","Reconciled","Payment",false).length,1);
 assert.ok(csv(rows).includes("'=SUM(A1:A2) \"\"x\"\""));
 console.log("Statement analyser tests passed");
+
+const variants=parseCard([page([
+  "Axis Bank Credit Card Statement",
+  "Transaction Date Posting Date Description Amount INR",
+  "12/12/2026 13/12/2026 SHOP 1,200.00 (DR)",
+  "14/12/2026 15/12/2026 REFUND SHOP 300.00 INR (CR)",
+  "16/12/2026 16/12/2026 PAYMENT THANK YOU 900.00 CREDIT",
+  "Total Debits 1,200.00",
+  "Total Credits 1,200.00",
+])]);
+assert.equal(variants.issuer,"Axis Bank");
+assert.equal(variants.rows.length,3);
+assert.equal(variants.rows[0].description,"SHOP");
+assert.equal(variants.debit,120000);
+assert.equal(variants.credit,120000);
+assert.equal(variants.warnings.length,0);
+const datedTime=parseCard([page(["Kotak Mahindra Bank","Date Description Amount","03/12/2026 14:21:23 MOVIE 100.00 CR"])]);
+assert.equal(datedTime.rows[0].description,"MOVIE");

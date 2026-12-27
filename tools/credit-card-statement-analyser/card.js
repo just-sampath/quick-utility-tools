@@ -2,7 +2,7 @@ import { parseDate, parseMoney } from "../bank-statement/statement.js";
 
 // The parser deliberately accepts only recognizable INR transaction tables.
 // An unsigned figure is a debit only in an explicitly headed card transaction table.
-const amountPattern = /(?:₹|INR|Rs\.?\s*)?\s*[(+\-−]?\d[\d,]*\.\d{2}\)?\s*(?:CR|DR)?\.?$/i;
+const amountPattern = /(?:₹|INR|Rs\.?\s*)?\s*[(+\-−]?\s*\d[\d,]*\.\d{2}\)?\s*(?:INR\s*)?(?:[([]?\s*(?:CR|DR|CREDIT|DEBIT)\.?\s*[)\]]?)?$/i;
 function lines(page) {
   const result = [];
   for (const w of [...page.words].sort((a,b) => a.y-b.y || a.x0-b.x0)) {
@@ -18,6 +18,15 @@ function header(text) {
     /\b(?:amount|amt)\b/i.test(text) && !/\b(?:usd|eur|gbp|foreign currency)\b/i.test(text) &&
     !(/\bdebit\b/i.test(text) && /\bcredit\b/i.test(text));
 }
+function issuerName(text) {
+  const names = [
+    [/\bhdfc bank\b/i, "HDFC Bank"], [/\b(?:sbi card|state bank of india)\b/i, "SBI Card"], [/\bicici bank\b/i, "ICICI Bank"],
+    [/\baxis bank\b/i, "Axis Bank"], [/\bkotak(?: mahindra)? bank\b/i, "Kotak Mahindra Bank"], [/\bidfc first bank\b/i, "IDFC FIRST Bank"],
+    [/\bindusind bank\b/i, "IndusInd Bank"], [/\bamerican express\b/i, "American Express"], [/\brbl bank\b/i, "RBL Bank"],
+    [/\bhsbc\b/i, "HSBC"], [/\byes bank\b/i, "YES Bank"], [/\bfederal bank\b/i, "Federal Bank"], [/\bstandard chartered\b/i, "Standard Chartered"],
+  ];
+  return names.find(([re]) => re.test(text))?.[1] || "";
+}
 function kind(desc, credit) {
   if (!credit) return /\b(?:interest|fees?|late payment charge|gst|finance charge)\b/i.test(desc) ? "Fees & interest" : "Purchase";
   if (/\b(?:payment received|payment thank you|payment thanks|payment credited|autopay|payment via|payment through|payment - thank you)\b/i.test(desc)) return "Payment";
@@ -26,14 +35,21 @@ function kind(desc, credit) {
 }
 export function parseCard(pages) {
   const rows=[], warnings=[], reported={};
-  let issuer="", table=false, previous=null, sawTable=false;
+  let issuer="", table=false, previous=null, previousY=0, sawTable=false, dateMode="single";
   for (let i=0;i<pages.length;i++) {
     const ps=lines(pages[i]);
+    previous=null; previousY=0;
     if (!ps.length) warnings.push("Page "+(i+1)+" has no readable text. Rows may be missing.");
     for (const l of ps) {
       const t=l.text.trim();
-      if (!issuer) issuer= /\bhdfc bank\b/i.test(t) ? "HDFC Bank" : /\b(?:sbi card|state bank of india)\b/i.test(t) ? "SBI Card" : /\bicici bank\b/i.test(t) ? "ICICI Bank" : "";
-      if (header(t)) { sawTable=true; table=true; previous=null; continue; }
+      if (!issuer) issuer=issuerName(t);
+      if (header(t)) {
+        sawTable=true; table=true; previous=null;
+        const posted=/\b(?:posting|posted|value)\s+date\b/i.exec(t);
+        const transaction=/\btransaction\s+date\b/i.exec(t);
+        dateMode=posted ? (transaction && posted.index < transaction.index ? "posted-first" : "transaction-first") : "single";
+        continue;
+      }
       const total=/^(total debits|total credits|total purchases|total payments|total refunds)\s*[:\-]?\s*(?:₹|INR|Rs\.?)?\s*([\d,]+\.\d{2})(?:\s*[A-Z]{2})?$/i.exec(t);
       if (total) {
         const value=parseMoney(total[2]);
@@ -46,22 +62,31 @@ export function parseCard(pages) {
       if (!d) {
         if (amountPattern.test(t) || /\d{1,2}[-/]\d{1,2}[-/]\d{2,4}/.test(t)) {
           warnings.push("Unparsed line on page "+(i+1)+": "+t);
-        } else if (previous && t && !/^(?:transaction|domestic|international|card number|card ending|subtotal|continued|total)\b/i.test(t)) {
-          previous.description+=" "+t;
+        } else if (previous && t && l.y-previousY <= Math.max(24, l.h*2.5) && !/^(?:transaction|domestic|international|card number|card ending|subtotal|continued|total|account|address|customer|statement|payment options|page|interest rate)\b/i.test(t)) {
+          previous.description+=" "+t; previousY=l.y;
         }
         continue;
       }
-      const m=amountPattern.exec(d.rest);
+      let rest=d.rest.replace(/^\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:[AP]M\b)?\s*/i, "");
+      let date=d.iso;
+      if (dateMode!=="single") {
+        const posted=parseDate(rest);
+        if (!posted) { warnings.push("Missing posting date on page "+(i+1)+": "+t); previous=null; continue; }
+        if (dateMode==="posted-first") date=posted.iso;
+        rest=posted.rest;
+      }
+      const m=amountPattern.exec(rest);
       if (!m) { warnings.push("Missing or unreadable amount on page "+(i+1)+": "+t); previous=null; continue; }
-      const currency=d.rest.match(/\b(?:USD|EUR|GBP|AUD|CAD|AED)\b/i);
-      const secondNumber=d.rest.slice(0,m.index).match(/(?:₹|INR|Rs\.?|USD|EUR)\s*\d[\d,]*\.\d{2}|\d[\d,]*\.\d{2}\s*$/i);
-      const parsed=parseMoney(m[0]);
-      let desc=d.rest.slice(0,m.index).trim();
+      const currency=rest.match(/\b(?:USD|EUR|GBP|AUD|CAD|AED|JPY|SGD|HKD|foreign currency)\b|[$€£¥]/i);
+      const secondNumber=rest.slice(0,m.index).match(/(?:₹|INR|Rs\.?|USD|EUR)\s*\d[\d,]*\.\d{2}|\d[\d,]*\.\d{2}\s*$/i);
+      const parsed=parseMoney(m[0].replace(/\bINR\b(?=\s*(?:[([]?\s*(?:CR|DR|CREDIT|DEBIT)|$))/i, "").replace(/\bCREDIT\b/i, "CR").replace(/\bDEBIT\b/i, "DR"));
+      let desc=rest.slice(0,m.index).trim();
       if (!parsed || !desc || currency || secondNumber || (parsed.mark==="dr" && parsed.paise<0)) {
         warnings.push("Ambiguous amount/currency on page "+(i+1)+": "+t); previous=null; continue;
       }
       const credit=parsed.mark==="cr" || parsed.paise<0;
-      previous={date:d.iso,description:desc,debit:credit?0:Math.abs(parsed.paise),credit:credit?Math.abs(parsed.paise):0,kind:kind(desc,credit),state:"unchecked",source:"Page "+(i+1)};
+      previous={date,description:desc,debit:credit?0:Math.abs(parsed.paise),credit:credit?Math.abs(parsed.paise):0,kind:kind(desc,credit),state:"unchecked",source:"Page "+(i+1)};
+      previousY=l.y;
       rows.push(previous);
     }
   }

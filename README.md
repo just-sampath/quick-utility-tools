@@ -172,7 +172,13 @@ Reviews bank statement transactions locally, with categorized spending totals an
 
 ### Credit Card Statement Analyser
 
-Reviews credit card statement transactions locally, including password-protected PDFs with recognizable INR date/description/amount tables. Purchases, payments, refunds, fees and other credits are separated; printed debit/credit totals are compared when present and ambiguous rows are flagged. Add custom labels and notes, filter, and export CSV. Annotations are retained in the tab until cleared or reloaded; export before leaving. Scans and unrecognized layouts are not supported; test fixtures are synthetic.
+A private transaction review workspace, with a local statement history. Choose a readable INR credit card PDF, including password-protected files, and switch between imported statements without aggregating potentially overlapping billing periods.
+
+- Purchases and fees, payments, refunds, other credits and net spending are separated. Net spending is not a card bill or outstanding balance. The original amount cannot be overwritten by changing a suggested transaction type.
+- Search by description, date, label or note; filter by label, type or review status; sort by date or amount. Select matching rows for bulk labelling and review status, or open a transaction to edit its label, note and suggested classification. Export all or filtered rows with annotations to CSV (not encrypted).
+- Extracted data, names, notes, and review state are saved in localStorage when the import's Remember option is checked. The original PDF and its password are never stored. Reimporting an identical PDF opens its existing record, preserving annotations. Temporary imports can be saved explicitly. Remove individual saved statements or clear all; storage errors are reported rather than claimed as saved.
+- The saved data is browser-specific and unencrypted. Other people using this browser can access it; turn off Remember on a shared device and export anything you want to keep before clearing storage.
+- Recognizes text PDF INR transaction tables with date/description/amount headings; common HDFC, SBI Card, ICICI, Axis and Kotak-style layouts have been tested with synthetic data only. Printed debit/credit totals are compared where available; ambiguous rows, unreadable pages and unknown formats are flagged, never silently corrected. Scanned PDFs and unsupported foreign-currency/multi-column layouts are not supported.
 
 ### Fill Any PDF
 
@@ -397,6 +403,7 @@ tests/pdf-print-layout.mjs     sheet geometry and booklet order
 tests/pdf-to-word.mjs          DOCX packaging and text extraction
 tests/pdf-form-creator.mjs     real qpdf AcroForm tests
 tests/statement-analysers.mjs  synthetic bank/card parsing and annotation export
+tests/credit-card-workspace.mjs  card history, local storage, filtering, editing and export
 tests/fixtures/                small JPG, PNG and WebP files carrying EXIF and GPS data
 ```
 

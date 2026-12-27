@@ -3752,7 +3752,7 @@ await section("QR Code UPI page", async () => {
 });
 
 await section("New utility tests", () => {
-  for (const name of ["image-redaction", "pdf-redaction", "pdf-print-layout", "pdf-to-word", "statement-analysers"]) {
+  for (const name of ["image-redaction", "pdf-redaction", "pdf-print-layout", "pdf-to-word", "statement-analysers", "credit-card-workspace"]) {
     try {
       execFileSync(process.execPath, [path.join(ROOT, "tests", name + ".mjs")], { stdio: "pipe" });
       check(name + " focused tests", true);
