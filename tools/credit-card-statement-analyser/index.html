@@ -50,7 +50,7 @@
     </div>
   </header>
 
-  <main class="tool-main container card-workspace">
+  <main class="tool-main container card-workspace workspace-finance">
     <div class="tool-head">
       <div class="tool-crumb">
         <a class="back-link" href="../../index.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All tools</a>
@@ -164,9 +164,9 @@
       </section>
 
       <section class="cc-panel cc-transactions" data-pane="transactions" hidden aria-labelledby="transactionsTitle">
-        <div class="cc-section-head"><div><p class="cc-kicker">REVIEW</p><h2 id="transactionsTitle">Transactions</h2><p class="hint" id="filterStatus"></p></div><div class="cc-head-actions"><button class="btn btn-secondary" id="exportAll" type="button">Export statement CSV</button><button class="btn btn-secondary" id="exportFiltered" type="button">Export filtered</button></div></div>
-        <div class="cc-filters">
-          <label class="cc-search"><span class="field-label">Search</span><input class="input" type="search" id="search" placeholder="Merchant, note, label…"></label>
+        <div class="cc-section-head"><div><p class="cc-kicker">REVIEW</p><h2 id="transactionsTitle">Transactions</h2><p class="hint" id="filterStatus"></p></div><details class="info-disclosure workspace-export"><summary>Export CSV</summary><div class="cc-head-actions"><button class="btn btn-secondary" id="exportAll" type="button">Export statement CSV</button><button class="btn btn-secondary" id="exportFiltered" type="button">Export filtered</button></div></details></div>
+        <div class="workspace-transaction-search"><label class="cc-search"><span class="field-label">Search</span><input class="input" type="search" id="search" placeholder="Merchant, note, label…"></label></div>
+        <details class="info-disclosure workspace-filter-disclosure"><summary>Filters &amp; sort</summary><div class="cc-filters">
           <label><span class="field-label">Type</span><select class="input" id="kindFilter"><option value="">All types</option></select></label>
           <label><span class="field-label">Label</span><select class="input" id="labelFilter"><option value="">All labels</option></select></label>
           <label><span class="field-label">Review</span><select class="input" id="reviewFilter"><option value="">All transactions</option><option value="unreviewed">Needs review</option><option value="reviewed">Reviewed</option></select></label>
@@ -174,7 +174,7 @@
           <label><span class="field-label">Flag</span><select class="input" id="flagFilter"><option value="">Any flag</option><option value="flagged">Flagged</option><option value="unflagged">Not flagged</option></select></label>
           <button class="btn-ghost cc-reset" id="resetFilters" type="button">Reset</button>
         </div>
-        <details class="cc-advanced info-disclosure"><summary>Filter by date or amount</summary><div class="cc-advanced-grid"><label><span class="field-label">From</span><input class="input" type="date" id="fromDate"></label><label><span class="field-label">To</span><input class="input" type="date" id="toDate"></label><label><span class="field-label">Min amount (₹)</span><input class="input" type="number" min="0" step="0.01" id="minAmount"></label><label><span class="field-label">Max amount (₹)</span><input class="input" type="number" min="0" step="0.01" id="maxAmount"></label></div><p id="rangeError" class="hint" role="alert" hidden></p></details>
+        <details class="cc-advanced info-disclosure"><summary>Filter by date or amount</summary><div class="cc-advanced-grid"><label><span class="field-label">From</span><input class="input" type="date" id="fromDate"></label><label><span class="field-label">To</span><input class="input" type="date" id="toDate"></label><label><span class="field-label">Min amount (₹)</span><input class="input" type="number" min="0" step="0.01" id="minAmount"></label><label><span class="field-label">Max amount (₹)</span><input class="input" type="number" min="0" step="0.01" id="maxAmount"></label></div></details></details><p id="rangeError" class="hint" role="alert" hidden></p>
         <div class="cc-merchant-filter" id="merchantFilterChip" hidden><span id="merchantFilterText"></span><button class="btn-ghost" id="clearMerchant" type="button">Clear merchant</button></div>
         <div class="cc-filter-totals"><span>Filtered debits <strong id="filteredDebits"></strong></span><span>Filtered credits <strong id="filteredCredits"></strong></span><span>Filtered net spend <strong id="filteredSpend"></strong></span></div>
         <div class="cc-bulk">

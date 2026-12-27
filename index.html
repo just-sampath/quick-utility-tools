@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#e9eaec" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="Free PDF and image tools that run in your browser: PDF passwords, compression, merging, splitting, page order, metadata and safety checks, plus images to PDF, extracting the pictures stored in a PDF, resizing, conversion, cropping, document scanning, photo metadata removal and text extraction (OCR). Nothing is ever uploaded.">
+  <meta name="description" content="Free private tools for PDFs, images, documents and statements: PDF passwords, compression, merging, splitting, page order, metadata and safety checks, plus images to PDF, extracting the pictures stored in a PDF, resizing, conversion, cropping, document scanning, photo metadata removal and text extraction (OCR). Nothing is ever uploaded.">
   <title>Quick Utility Tools</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5.5' fill='%2317191e'/%3E%3Cpath d='M6 3.5h8.5l4 4v13H6z' fill='%23e9eaec'/%3E%3Cpath d='M14.5 3.5v4h4z' fill='%23b8235a'/%3E%3Cpath d='M9 12h6.5M9 15.5h4.5' stroke='%232453d6' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E">
   <script>
@@ -24,7 +24,7 @@
   <link rel="modulepreload" href="./assets/js/common.js">
   <link rel="stylesheet" href="./assets/css/style.css">
 </head>
-<body>
+<body class="workspace-home-body">
   <header class="site-header">
     <div class="container">
       <a class="brand" href="./index.html">
@@ -43,32 +43,31 @@
     </div>
   </header>
 
-  <main>
-    <section class="hero container">
-      <div class="hero-copy">
-        <h1>PDF and image tools that run in your browser</h1>
-        <p>No account or install needed, and nothing is uploaded.</p>
-      </div>
-      <div class="home-toolbar">
-        <div class="filter-pills" role="group" aria-label="Filter by category">
-          <button class="filter-pill" type="button" data-filter="all" aria-pressed="true">All <span class="pill-count">33</span></button>
-          <button class="filter-pill" type="button" data-filter="pdf" aria-pressed="false"><span class="pill-dot" aria-hidden="true"></span>PDF <span class="pill-count">22</span></button>
-          <button class="filter-pill" type="button" data-filter="image" aria-pressed="false"><span class="pill-dot" aria-hidden="true"></span>Images <span class="pill-count">11</span></button>
+  <main class="workspace-home">
+    <div class="container workspace-shell">
+      <aside class="workspace-nav">
+        <p class="workspace-eyebrow">WORKSPACE</p>
+        <nav class="category-nav" aria-label="Tool categories">
+          <button type="button" class="category-button" data-group-filter="all" aria-pressed="true"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span>All tools</span><small>33</small></button>
+          <button type="button" class="category-button" data-group-filter="favorites" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/></svg></span><span>Favourites</span><small id="favoriteCount">0</small></button>
+          <p class="category-label">BROWSE BY TASK</p>
+          <button type="button" class="category-button" data-group-filter="compress" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6M20 20h-6v-6M10 4 4 10M14 20l6-6"/></svg></span><span>Compress &amp; resize</span><small>4</small></button><button type="button" class="category-button" data-group-filter="convert" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4"/></svg></span><span>Convert files</span><small>5</small></button><button type="button" class="category-button" data-group-filter="edit" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/></svg></span><span>Edit &amp; organise</span><small>4</small></button><button type="button" class="category-button" data-group-filter="forms" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 4-1 12-12-3-3L5 16l-1 4Zm10-13 3 3"/></svg></span><span>Forms &amp; signatures</span><small>4</small></button><button type="button" class="category-button" data-group-filter="privacy" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7v5c0 4 4 7 8 9 4-2 8-5 8-9V7l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg></span><span>Privacy &amp; security</span><small>7</small></button><button type="button" class="category-button" data-group-filter="finance" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5h12M6 9h12M7 5c8 0 8 8 0 8h-1l9 7"/></svg></span><span>Money &amp; statements</span><small>3</small></button><button type="button" class="category-button" data-group-filter="scan" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4h4m8 0h4v4m0 8v4h-4m-8 0H4v-4M7 12h10"/></svg></span><span>Scan &amp; extract</span><small>3</small></button><button type="button" class="category-button" data-group-filter="everyday" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 14 9l7 3-7 3-2 7-2-7-7-3 7-3 2-7Z"/></svg></span><span>Everyday utilities</span><small>3</small></button>
+        </nav>
+        <div class="workspace-privacy"><span class="privacy-dot" aria-hidden="true"></span><strong>Private by design</strong><p>Processing stays in your browser. No account, no file uploads.</p></div>
+      </aside>
+      <div class="workspace-content">
+        <section class="hero workspace-hero">
+          <div class="hero-copy"><span class="workspace-eyebrow hero-kicker">YOUR EVERYDAY TOOLKIT</span><h1>Get things done. <span class="hero-second">Keep them yours.</span></h1><p>33 free tools for files, photos, documents and money. Everything runs on your device.</p></div>
+          <div class="home-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="toolSearch" class="input" type="search" placeholder="Search tools, e.g. compress PDF" aria-label="Search tools" autocomplete="off"><kbd class="search-kbd" aria-hidden="true">/</kbd></div>
+          <div class="workspace-examples"><span>Try:</span><button type="button" data-query="compress PDF">Compress PDF</button><button type="button" data-query="add text to PDF">Add text to PDF</button><button type="button" data-query="credit card statement">Credit card statement</button></div>
+        </section>
+        <section id="quickShelf" class="quick-shelf" hidden><div class="workspace-section-heading"><h2 id="quickTitle">Quick picks</h2><span id="quickHint">Start with a common task</span></div><div class="quick-grid" id="quickItems"></div></section>
+        <div class="workspace-browse"><div><h2 id="browseTitle">Explore all tools</h2><p id="browseSubtitle" aria-live="polite">33 tools · choose a task or search</p></div>
+          <div class="filter-pills" role="group" aria-label="Filter by file type"><button class="filter-pill" type="button" data-filter="all" aria-pressed="true">All <span class="pill-count">33</span></button><button class="filter-pill" type="button" data-filter="pdf" aria-pressed="false">PDF <span class="pill-count">22</span></button><button class="filter-pill" type="button" data-filter="image" aria-pressed="false">Images <span class="pill-count">11</span></button></div>
         </div>
-        <div class="home-search">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          <input id="toolSearch" class="input" type="search" placeholder="Find a tool" aria-label="Filter tools" autocomplete="off">
-          <kbd class="search-kbd" aria-hidden="true">/</kbd>
-        </div>
-      </div>
-    </section>
-
-    <div class="container tool-groups">
-      <section class="tool-group" aria-labelledby="group-compress">
-        <div class="group-head">
-          <h2 id="group-compress" class="group-title">Compress <span class="section-count">4</span></h2>
-          <p class="group-blurb">Make PDFs and images smaller to send or upload, or fit them under a size limit.</p>
-        </div>
+        <div class="tool-groups" id="toolGroups">
+      <section class="tool-group" data-group="compress" aria-labelledby="group-compress">
+        <div class="group-head"><h2 id="group-compress" class="group-title">Compress &amp; resize <span class="section-count">4</span></h2><p class="group-blurb">Make files smaller or meet an upload limit.</p></div>
         <div class="tool-list">
           <a class="tool-link" href="./tools/pdf-size-reducer/index.html" data-category="pdf" data-keywords="compress shrink optimize smaller reduce lossless keeps text">
             <span class="tool-link-icon">
@@ -108,12 +107,8 @@
           </a>
         </div>
       </section>
-
-      <section class="tool-group" aria-labelledby="group-convert">
-        <div class="group-head">
-          <h2 id="group-convert" class="group-title">Convert <span class="section-count">10</span></h2>
-          <p class="group-blurb">Turn photos into a PDF, save the pictures stored in a PDF, turn pages into photos, switch an image to another format, or pull the text out of a photo or scan.</p>
-        </div>
+      <section class="tool-group" data-group="convert" aria-labelledby="group-convert">
+        <div class="group-head"><h2 id="group-convert" class="group-title">Convert files <span class="section-count">5</span></h2><p class="group-blurb">Change formats without sending files anywhere.</p></div>
         <div class="tool-list">
           <a class="tool-link" href="./tools/pdf-to-images/index.html" data-category="pdf" data-keywords="pdf to jpg png image picture convert pages export render screenshot dpi zip">
             <span class="tool-link-icon">
@@ -122,24 +117,6 @@
             <span class="tool-link-text">
               <span class="tool-link-name">PDF to Images</span>
               <span class="tool-link-desc">Save PDF pages as JPG or PNG images at the resolution you need.</span>
-            </span>
-          </a>
-          <a class="tool-link" href="./tools/pdf-image-extractor/index.html" data-category="pdf" data-keywords="extract original embedded pictures photos jpeg jpg png unchanged quality stored inside zip">
-            <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7"/><path d="M13 3v5h5"/><rect x="11" y="10" width="9" height="9" rx="1.5"/><circle cx="13.6" cy="13.1" r="1"/><path d="m19.2 18.2-1.8-1.8-2 1.8"/></svg>
-            </span>
-            <span class="tool-link-text">
-              <span class="tool-link-name">PDF Image Extractor</span>
-              <span class="tool-link-desc">Save the photos stored inside a PDF at their original quality, without redrawing the pages.</span>
-            </span>
-          </a>
-          <a class="tool-link" href="./tools/bank-statement/index.html" data-category="pdf" data-keywords="bank statement excel xlsx csv convert transactions passbook sbi hdfc icici axis kotak pnb balance check password locked">
-            <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 12h8v6H8zM8 15h8M12 12v6"/></svg>
-            </span>
-            <span class="tool-link-text">
-              <span class="tool-link-name">Bank Statement to Excel <span class="badge badge-new">New</span></span>
-              <span class="tool-link-desc">Turn a bank statement PDF into Excel or CSV, with every row checked against the balance.</span>
             </span>
           </a>
           <a class="tool-link" href="./tools/images-to-pdf/index.html" data-category="pdf" data-keywords="jpg png webp heic convert photos combine pdf a4 a3 a5 letter legal landscape portrait">
@@ -156,7 +133,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 12h5"/><path d="M11 15.5h5"/><path d="M8 19h4"/></svg>
             </span>
             <span class="tool-link-text">
-              <span class="tool-link-name">WhatsApp Chat to PDF <span class="badge badge-new">New</span></span>
+              <span class="tool-link-name">WhatsApp Chat to PDF</span>
               <span class="tool-link-desc">Turn an exported chat into a dated PDF with names, times and photos. Telugu, Hindi and emoji included.</span>
             </span>
           </a>
@@ -165,7 +142,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="m7 12 2 6 3-5 3 5 2-6"/></svg>
             </span>
             <span class="tool-link-text">
-              <span class="tool-link-name">PDF to Word <span class="badge badge-new">New</span></span>
+              <span class="tool-link-name">PDF to Word</span>
               <span class="tool-link-desc">Turn the text of a PDF into an editable Word document.</span>
             </span>
           </a>
@@ -178,68 +155,10 @@
               <span class="tool-link-desc">Convert HEIC, AVIF, PNG, WebP and JPG images to JPG, PNG or WebP in bulk.</span>
             </span>
           </a>
-          <a class="tool-link" href="./tools/passport-photo-sheet/index.html" data-category="image" data-keywords="passport size photo print 4x6 a4 visa pan card oci id photo copies studio">
-            <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="14" height="14" rx="2"/><circle cx="14" cy="12.2" r="2"/><path d="M10.5 18a3.5 3.5 0 0 1 7 0"/><path d="M17 3H5a2 2 0 0 0-2 2v12"/></svg>
-            </span>
-            <span class="tool-link-text">
-              <span class="tool-link-name">Passport Photo Sheet <span class="badge badge-new">New</span></span>
-              <span class="tool-link-desc">Fill a 4 × 6 or A4 print with copies of one photo at true passport size.</span>
-            </span>
-          </a>
-          <a class="tool-link" href="./tools/extract-text/index.html" data-category="image" data-keywords="ocr extract text read scan photo screenshot copy words recognize telugu hindi tamil kannada malayalam marathi bengali gujarati punjabi odia urdu french german spanish searchable pdf txt">
-            <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 9h8M8 12h8M8 15h5"/></svg>
-            </span>
-            <span class="tool-link-text">
-              <span class="tool-link-name">Extract Text</span>
-              <span class="tool-link-desc">Copy the text out of photos, screenshots and scanned PDFs in 15 languages. Save it as .txt or a searchable PDF.</span>
-            </span>
-          </a>
-          <a class="tool-link" href="./tools/qr-code/index.html" data-category="image" data-keywords="qr code generator maker create reader scanner scan wifi wi-fi password link url text barcode camera svg png print upi payment pay gpay phonepe paytm bhim">
-            <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2v2M20 14v2h-2M14 20h2M20 20h-.01M18 18h-.01"/></svg>
-            </span>
-            <span class="tool-link-text">
-              <span class="tool-link-name">QR Code Maker &amp; Reader <span class="badge badge-new">New</span></span>
-              <span class="tool-link-desc">Make a QR code for a link, text, Wi-Fi or UPI payments, or see what a code holds before you open it.</span>
-            </span>
-          </a>
         </div>
       </section>
-
-      <section class="tool-group" aria-labelledby="group-analyse">
-        <div class="group-head">
-          <h2 id="group-analyse" class="group-title">Analyse statements <span class="section-count">2</span></h2>
-          <p class="group-blurb">Understand your bank and credit card transactions privately, without sending your statement anywhere.</p>
-        </div>
-        <div class="tool-list">
-          <a class="tool-link" href="./tools/bank-statement-analyser/index.html" data-category="pdf" data-keywords="bank statement analyse spending category finance expenses savings transaction pdf">
-            <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 18v-4m4 4V11m4 7v-6"/></svg>
-            </span>
-            <span class="tool-link-text">
-              <span class="tool-link-name">Bank Statement Analyser <span class="badge badge-new">New</span></span>
-              <span class="tool-link-desc">Review your bank transactions, categories and spending without uploading the statement.</span>
-            </span>
-          </a>
-          <a class="tool-link" href="./tools/credit-card-statement-analyser/index.html" data-category="pdf" data-keywords="credit card statement analyse spend transaction purchase refund payment mark notes password locked">
-            <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h5m3 0h2"/></svg>
-            </span>
-            <span class="tool-link-text">
-              <span class="tool-link-name">Credit Card Statement Analyser <span class="badge badge-new">New</span></span>
-              <span class="tool-link-desc">Review purchases, filter transactions, add labels and notes, and export your analysis.</span>
-            </span>
-          </a>
-        </div>
-      </section>
-
-      <section class="tool-group" aria-labelledby="group-edit">
-        <div class="group-head">
-          <h2 id="group-edit" class="group-title">Edit <span class="section-count">10</span></h2>
-          <p class="group-blurb">Combine, split and reorder PDF pages, crop and rotate a photo, or clean up document scans.</p>
-        </div>
+      <section class="tool-group" data-group="edit" aria-labelledby="group-edit">
+        <div class="group-head"><h2 id="group-edit" class="group-title">Edit &amp; organise <span class="section-count">4</span></h2><p class="group-blurb">Arrange pages, crop images and prepare documents for printing.</p></div>
         <div class="tool-list">
           <a class="tool-link" href="./tools/pdf-merge-split/index.html" data-category="pdf" data-keywords="combine join separate pages split merge extract">
             <span class="tool-link-icon">
@@ -248,15 +167,6 @@
             <span class="tool-link-text">
               <span class="tool-link-name">PDF Merge, Split &amp; Extract</span>
               <span class="tool-link-desc">Combine PDFs, split one into several files, or pull selected pages into a new PDF.</span>
-            </span>
-          </a>
-          <a class="tool-link" href="./tools/pdf-form-filler/index.html" data-category="pdf" data-keywords="fill form fillable type fields acroform checkbox tick dropdown application answers flatten lock telugu hindi">
-            <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><rect x="7.5" y="12" width="9" height="5" rx="1"/><path d="M10 13.6v1.8"/></svg>
-            </span>
-            <span class="tool-link-text">
-              <span class="tool-link-name">PDF Form Filler <span class="badge badge-new">New</span></span>
-              <span class="tool-link-desc">Type, tick and choose on the pages of a fillable PDF, then save it with your answers in place.</span>
             </span>
           </a>
           <a class="tool-link" href="./tools/pdf-page-organizer/index.html" data-category="pdf" data-keywords="reorder rearrange rotate delete pages thumbnails drag and drop">
@@ -268,39 +178,12 @@
               <span class="tool-link-desc">Reorder, rotate and delete PDF pages with a thumbnail grid. Text stays selectable.</span>
             </span>
           </a>
-          <a class="tool-link" href="./tools/pdf-sign/index.html" data-category="pdf" data-keywords="sign signature esign e-sign draw initials contract agreement form handwritten autograph stamp">
-            <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3.5 0 6-11 8.5-11 2 0-2.5 9.5-.5 9.5 1.5 0 2-3.5 3.5-3.5s.5 3 2 3c1 0 1.5-1 2.5-1"/><path d="M3 21h18"/></svg>
-            </span>
-            <span class="tool-link-text">
-              <span class="tool-link-name">Sign PDF <span class="badge badge-new">New</span></span>
-              <span class="tool-link-desc">Draw a signature or upload a picture of one, then place it on any page of a PDF.</span>
-            </span>
-          </a>
-          <a class="tool-link" href="./tools/fill-any-pdf/index.html" data-category="pdf" data-keywords="fill nonfillable flat form text checkmark date edit">
-            <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M7 12h10M12 12v7m-3 0h6"/></svg>
-            </span>
-            <span class="tool-link-text">
-              <span class="tool-link-name">Fill Any PDF <span class="badge badge-new">New</span></span>
-              <span class="tool-link-desc">Place text and marks on ordinary PDF pages, even when they have no fillable fields.</span>
-            </span>
-          </a>
-          <a class="tool-link" href="./tools/pdf-form-creator/index.html" data-category="pdf" data-keywords="acroform create form text box checkbox fields">
-            <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><rect x="7" y="11" width="10" height="4"/><path d="M7 18h4M14 18h3"/></svg>
-            </span>
-            <span class="tool-link-text">
-              <span class="tool-link-name">PDF Form Creator <span class="badge badge-new">New</span></span>
-              <span class="tool-link-desc">Add editable form fields to a PDF for other people to fill in.</span>
-            </span>
-          </a>
           <a class="tool-link" href="./tools/pdf-print-layout/index.html" data-category="pdf" data-keywords="n-up booklet print paper layout a4 letter multiple pages">
             <span class="tool-link-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><rect x="7.5" y="10" width="4" height="4"/><rect x="13.5" y="10" width="4" height="4"/><rect x="7.5" y="16" width="4" height="4"/><rect x="13.5" y="16" width="4" height="4"/></svg>
             </span>
             <span class="tool-link-text">
-              <span class="tool-link-name">PDF Print Layout <span class="badge badge-new">New</span></span>
+              <span class="tool-link-name">PDF Print Layout</span>
               <span class="tool-link-desc">Fit multiple pages onto a sheet, or arrange pages for booklet printing.</span>
             </span>
           </a>
@@ -313,32 +196,51 @@
               <span class="tool-link-desc">Crop, rotate, straighten and flip an image. Set the output dimensions and an optional file size limit.</span>
             </span>
           </a>
-          <a class="tool-link" href="./tools/exam-photo/index.html" data-category="image" data-keywords="exam form application upsc ssc ibps sbi rbi bank cgl chsl cse po clerk photo signature triple passport size resize minimum maximum kb pixels jpg">
+        </div>
+      </section>
+      <section class="tool-group" data-group="forms" aria-labelledby="group-forms">
+        <div class="group-head"><h2 id="group-forms" class="group-title">Forms &amp; signatures <span class="section-count">4</span></h2><p class="group-blurb">Fill existing forms, add text, sign or create fillable fields.</p></div>
+        <div class="tool-list">
+          <a class="tool-link" href="./tools/pdf-form-filler/index.html" data-category="pdf" data-keywords="fill form fillable type fields acroform checkbox tick dropdown application answers flatten lock telugu hindi">
             <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2"/><circle cx="12" cy="8.5" r="2.5"/><path d="M8.2 14.5a4 4 0 0 1 7.6 0"/><path d="M8 18.2c1.2-1.2 2 .8 3.2-.2s1.8-.6 2.4 0 1.4.2 2.4-.1"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><rect x="7.5" y="12" width="9" height="5" rx="1"/><path d="M10 13.6v1.8"/></svg>
             </span>
             <span class="tool-link-text">
-              <span class="tool-link-name">Exam Photo &amp; Signature <span class="badge badge-new">New</span></span>
-              <span class="tool-link-desc">Make a photo or signature that fits UPSC, SSC and bank forms, including the minimum file size.</span>
+              <span class="tool-link-name">PDF Form Filler</span>
+              <span class="tool-link-desc">Type, tick and choose on the pages of a fillable PDF, then save it with your answers in place.</span>
             </span>
           </a>
-          <a class="tool-link" href="./tools/document-scanner/index.html" data-category="image" data-keywords="scan scanner document enhancer flatten perspective deskew unwarp corners shadow remove receipt bill form whiteboard clean color grayscale black and white pdf multi page camscanner">
+          <a class="tool-link" href="./tools/pdf-sign/index.html" data-category="pdf" data-keywords="sign signature esign e-sign draw initials contract agreement form handwritten autograph stamp">
             <span class="tool-link-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M7 8.5 17 7l-1 9.5L8 16Z"/><path d="M3 12h18"/></svg>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17c3.5 0 6-11 8.5-11 2 0-2.5 9.5-.5 9.5 1.5 0 2-3.5 3.5-3.5s.5 3 2 3c1 0 1.5-1 2.5-1"/><path d="M3 21h18"/></svg>
             </span>
             <span class="tool-link-text">
-              <span class="tool-link-name">Document Scanner <span class="badge badge-new">New</span></span>
-              <span class="tool-link-desc">Flatten tilted photos of paper, remove shadows and clean up scanned PDF pages into one PDF or images.</span>
+              <span class="tool-link-name">Sign PDF</span>
+              <span class="tool-link-desc">Draw a signature or upload a picture of one, then place it on any page of a PDF.</span>
+            </span>
+          </a>
+          <a class="tool-link" href="./tools/fill-any-pdf/index.html" data-category="pdf" data-keywords="fill nonfillable flat form text checkmark date edit">
+            <span class="tool-link-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M7 12h10M12 12v7m-3 0h6"/></svg>
+            </span>
+            <span class="tool-link-text">
+              <span class="tool-link-name">Fill Any PDF</span>
+              <span class="tool-link-desc">Place text and marks on ordinary PDF pages, even when they have no fillable fields.</span>
+            </span>
+          </a>
+          <a class="tool-link" href="./tools/pdf-form-creator/index.html" data-category="pdf" data-keywords="acroform create form text box checkbox fields">
+            <span class="tool-link-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><rect x="7" y="11" width="10" height="4"/><path d="M7 18h4M14 18h3"/></svg>
+            </span>
+            <span class="tool-link-text">
+              <span class="tool-link-name">PDF Form Creator</span>
+              <span class="tool-link-desc">Add editable form fields to a PDF for other people to fill in.</span>
             </span>
           </a>
         </div>
       </section>
-
-      <section class="tool-group" aria-labelledby="group-protect">
-        <div class="group-head">
-          <h2 id="group-protect" class="group-title">Passwords and privacy <span class="section-count">7</span></h2>
-          <p class="group-blurb">Lock or unlock a PDF, check one before you open it, and remove hidden details before you share.</p>
-        </div>
+      <section class="tool-group" data-group="privacy" aria-labelledby="group-privacy">
+        <div class="group-head"><h2 id="group-privacy" class="group-title">Privacy &amp; security <span class="section-count">7</span></h2><p class="group-blurb">Protect files, remove private details and inspect PDF safety.</p></div>
         <div class="tool-list">
           <a class="tool-link" href="./tools/pdf-password-remover/index.html" data-category="pdf" data-keywords="decrypt unlock remove password unprotect no quality loss selectable text">
             <span class="tool-link-icon">
@@ -381,7 +283,7 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M7 12h10M7 18h6"/><path stroke-width="4" d="M7 15h10"/></svg>
             </span>
             <span class="tool-link-text">
-              <span class="tool-link-name">PDF Redaction <span class="badge badge-new">New</span></span>
+              <span class="tool-link-name">PDF Redaction</span>
               <span class="tool-link-desc">Permanently mask selected areas in a new PDF, without keeping hidden original text.</span>
             </span>
           </a>
@@ -399,18 +301,111 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m4 18 5-5 4 4 3-3 4 4"/><path stroke-width="4" d="M6 9h12"/></svg>
             </span>
             <span class="tool-link-text">
-              <span class="tool-link-name">Image Redaction <span class="badge badge-new">New</span></span>
+              <span class="tool-link-name">Image Redaction</span>
               <span class="tool-link-desc">Permanently mask private information in screenshots and photos.</span>
             </span>
           </a>
         </div>
       </section>
-    </div>
-
-    <div class="container">
-      <div id="toolEmpty" class="home-empty" hidden>
-        <p>No tools match your filter.</p>
-        <button id="toolEmptyReset" class="btn btn-secondary btn-sm" type="button">Clear filter</button>
+      <section class="tool-group" data-group="finance" aria-labelledby="group-finance">
+        <div class="group-head"><h2 id="group-finance" class="group-title">Money &amp; statements <span class="section-count">3</span></h2><p class="group-blurb">Convert statements, understand spending and review transactions.</p></div>
+        <div class="tool-list">
+          <a class="tool-link" href="./tools/bank-statement/index.html" data-category="pdf" data-keywords="bank statement excel xlsx csv convert transactions passbook sbi hdfc icici axis kotak pnb balance check password locked">
+            <span class="tool-link-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 12h8v6H8zM8 15h8M12 12v6"/></svg>
+            </span>
+            <span class="tool-link-text">
+              <span class="tool-link-name">Bank Statement to Excel</span>
+              <span class="tool-link-desc">Turn a bank statement PDF into Excel or CSV, with every row checked against the balance.</span>
+            </span>
+          </a>
+          <a class="tool-link" href="./tools/bank-statement-analyser/index.html" data-category="pdf" data-keywords="bank statement analyse spending category finance expenses savings transaction pdf">
+            <span class="tool-link-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 18v-4m4 4V11m4 7v-6"/></svg>
+            </span>
+            <span class="tool-link-text">
+              <span class="tool-link-name">Bank Statement Analyser</span>
+              <span class="tool-link-desc">Review your bank transactions, categories and spending without uploading the statement.</span>
+            </span>
+          </a>
+          <a class="tool-link" href="./tools/credit-card-statement-analyser/index.html" data-category="pdf" data-keywords="credit card statement analyse spend transaction purchase refund payment mark notes password locked">
+            <span class="tool-link-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h5m3 0h2"/></svg>
+            </span>
+            <span class="tool-link-text">
+              <span class="tool-link-name">Credit Card Statement Analyser</span>
+              <span class="tool-link-desc">Review purchases, filter transactions, add labels and notes, and export your analysis.</span>
+            </span>
+          </a>
+        </div>
+      </section>
+      <section class="tool-group" data-group="scan" aria-labelledby="group-scan">
+        <div class="group-head"><h2 id="group-scan" class="group-title">Scan &amp; extract <span class="section-count">3</span></h2><p class="group-blurb">Extract text or pictures and turn scans into documents.</p></div>
+        <div class="tool-list">
+          <a class="tool-link" href="./tools/pdf-image-extractor/index.html" data-category="pdf" data-keywords="extract original embedded pictures photos jpeg jpg png unchanged quality stored inside zip">
+            <span class="tool-link-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7"/><path d="M13 3v5h5"/><rect x="11" y="10" width="9" height="9" rx="1.5"/><circle cx="13.6" cy="13.1" r="1"/><path d="m19.2 18.2-1.8-1.8-2 1.8"/></svg>
+            </span>
+            <span class="tool-link-text">
+              <span class="tool-link-name">PDF Image Extractor</span>
+              <span class="tool-link-desc">Save the photos stored inside a PDF at their original quality, without redrawing the pages.</span>
+            </span>
+          </a>
+          <a class="tool-link" href="./tools/document-scanner/index.html" data-category="image" data-keywords="scan scanner document enhancer flatten perspective deskew unwarp corners shadow remove receipt bill form whiteboard clean color grayscale black and white pdf multi page camscanner">
+            <span class="tool-link-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M7 8.5 17 7l-1 9.5L8 16Z"/><path d="M3 12h18"/></svg>
+            </span>
+            <span class="tool-link-text">
+              <span class="tool-link-name">Document Scanner</span>
+              <span class="tool-link-desc">Flatten tilted photos of paper, remove shadows and clean up scanned PDF pages into one PDF or images.</span>
+            </span>
+          </a>
+          <a class="tool-link" href="./tools/extract-text/index.html" data-category="image" data-keywords="ocr extract text read scan photo screenshot copy words recognize telugu hindi tamil kannada malayalam marathi bengali gujarati punjabi odia urdu french german spanish searchable pdf txt">
+            <span class="tool-link-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 9h8M8 12h8M8 15h5"/></svg>
+            </span>
+            <span class="tool-link-text">
+              <span class="tool-link-name">Extract Text</span>
+              <span class="tool-link-desc">Copy the text out of photos, screenshots and scanned PDFs in 15 languages. Save it as .txt or a searchable PDF.</span>
+            </span>
+          </a>
+        </div>
+      </section>
+      <section class="tool-group" data-group="everyday" aria-labelledby="group-everyday">
+        <div class="group-head"><h2 id="group-everyday" class="group-title">Everyday utilities <span class="section-count">3</span></h2><p class="group-blurb">Prepare official photos and create or read QR codes.</p></div>
+        <div class="tool-list">
+          <a class="tool-link" href="./tools/passport-photo-sheet/index.html" data-category="image" data-keywords="passport size photo print 4x6 a4 visa pan card oci id photo copies studio">
+            <span class="tool-link-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="7" width="14" height="14" rx="2"/><circle cx="14" cy="12.2" r="2"/><path d="M10.5 18a3.5 3.5 0 0 1 7 0"/><path d="M17 3H5a2 2 0 0 0-2 2v12"/></svg>
+            </span>
+            <span class="tool-link-text">
+              <span class="tool-link-name">Passport Photo Sheet</span>
+              <span class="tool-link-desc">Fill a 4 × 6 or A4 print with copies of one photo at true passport size.</span>
+            </span>
+          </a>
+          <a class="tool-link" href="./tools/exam-photo/index.html" data-category="image" data-keywords="exam form application upsc ssc ibps sbi rbi bank cgl chsl cse po clerk photo signature triple passport size resize minimum maximum kb pixels jpg">
+            <span class="tool-link-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2"/><circle cx="12" cy="8.5" r="2.5"/><path d="M8.2 14.5a4 4 0 0 1 7.6 0"/><path d="M8 18.2c1.2-1.2 2 .8 3.2-.2s1.8-.6 2.4 0 1.4.2 2.4-.1"/></svg>
+            </span>
+            <span class="tool-link-text">
+              <span class="tool-link-name">Exam Photo &amp; Signature</span>
+              <span class="tool-link-desc">Make a photo or signature that fits UPSC, SSC and bank forms, including the minimum file size.</span>
+            </span>
+          </a>
+          <a class="tool-link" href="./tools/qr-code/index.html" data-category="image" data-keywords="qr code generator maker create reader scanner scan wifi wi-fi password link url text barcode camera svg png print upi payment pay gpay phonepe paytm bhim">
+            <span class="tool-link-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2v2M20 14v2h-2M14 20h2M20 20h-.01M18 18h-.01"/></svg>
+            </span>
+            <span class="tool-link-text">
+              <span class="tool-link-name">QR Code Maker &amp; Reader</span>
+              <span class="tool-link-desc">Make a QR code for a link, text, Wi-Fi or UPI payments, or see what a code holds before you open it.</span>
+            </span>
+          </a>
+        </div>
+      </section>
+        </div>
+        <div id="resultGrid" class="tool-list workspace-results" hidden></div>
+        <div id="toolEmpty" class="home-empty" hidden><p id="emptyMessage">No tools match your search.</p><button id="toolEmptyReset" class="btn btn-secondary btn-sm" type="button">Show all tools</button></div>
       </div>
     </div>
   </main>

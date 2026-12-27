@@ -47,7 +47,7 @@
     </div>
   </header>
 
-  <main class="tool-main container tool-wide">
+  <main class="tool-main container tool-wide workspace-editor">
     <div class="tool-head">
       <div class="tool-crumb">
         <a class="back-link" href="../../index.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>All tools</a>
@@ -84,8 +84,8 @@
           <legend class="field-label">Mask color</legend>
           <select id="color"><option value="black">Black</option><option value="white">White</option></select>
         </fieldset>
-        <fieldset class="field">
-          <legend class="field-label">Add a rectangle by coordinates</legend>
+        <details class="info-disclosure editor-coordinates"><summary>Precise coordinates (optional)</summary><fieldset class="field">
+          <legend class="visually-hidden">Add a rectangle by coordinates</legend>
           <div class="icr-grid">
             <label class="icr-field"><span class="icr-field-label">Left (px)</span><input class="input" id="maskX" type="number" inputmode="numeric" min="0" value="0"></label>
             <label class="icr-field"><span class="icr-field-label">Top (px)</span><input class="input" id="maskY" type="number" inputmode="numeric" min="0" value="0"></label>
@@ -94,7 +94,7 @@
           </div>
           <p class="hint" id="dims"></p>
           <button class="btn btn-secondary" id="addBtn" type="button">Add opaque mask</button>
-        </fieldset>
+        </fieldset></details>
         <div class="field">
           <p id="maskCount" aria-live="polite"></p>
           <div class="icr-grid"><button class="icr-tool" id="undoBtn" type="button">Undo last</button><button class="icr-tool" id="clearBtn" type="button">Clear all</button></div>
