@@ -52,6 +52,7 @@ let favorites = readList("favorites");
 let recent = readList("recent").slice(0, 6);
 const appHome = document.getElementById("appHome");
 const appBrowse = document.getElementById("appBrowse");
+const catalogueRail = document.getElementById("catalogueRail");
 const appCommand = document.getElementById("appCommand");
 const appBottom = document.getElementById("appBottomNav");
 const validGroups = new Set(["home", "all", "favorites", "recent", ...sections.map(section => section.dataset.group)]);
@@ -109,7 +110,39 @@ function updateFavorites() {
     button.setAttribute("aria-pressed", String(pinned));
   });
 }
+// Reuse the approved home illustrations in the catalogue; no new asset requests.
+for (const section of sections) {
+  const category = document.querySelector('.app-category[data-open-group="' + section.dataset.group + '"]');
+  const art = category.querySelector(".category-vignette").cloneNode(true);
+  art.classList.add("catalogue-illustration");
+  const header = section.querySelector(".group-head");
+  const choice = document.createElement("span");
+  choice.className = "catalogue-choice-title";
+  choice.textContent = "Choose a tool";
+  header.append(choice, art);
+}
+const shortNames = { compress: "Compress", convert: "Convert", edit: "Edit", forms: "Forms", privacy: "Privacy", finance: "Finance", scan: "Scan", everyday: "Everyday" };
+const catalogueButtons = [["all", "All tools"], ...sections.map(section => [section.dataset.group, shortNames[section.dataset.group]])].map(([id, title]) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "catalogue-chip";
+  button.dataset.catalogueGroup = id;
+  button.dataset.toolGroup = id;
+  button.textContent = title;
+  button.setAttribute("aria-pressed", "false");
+  button.addEventListener("click", () => navigate(id));
+  catalogueRail.append(button);
+  return button;
+});
 for (const card of cards) {
+  const cue = document.createElement("span");
+  cue.className = "catalogue-open";
+  cue.setAttribute("aria-hidden", "true");
+  cue.textContent = "Open tool";
+  const arrow = document.createElement("span");
+  arrow.textContent = "→";
+  cue.append(arrow);
+  card.el.querySelector(".tool-link-text").append(cue);
   const marker = document.createComment("tool");
   card.el.replaceWith(marker);
   marker.replaceWith(decorate(card));
@@ -140,6 +173,17 @@ function render() {
   const flat = Boolean(query) || group === "favorites" || group === "recent";
   appHome.hidden = !home;
   appBrowse.hidden = home;
+  const catalogue = !query && (group === "all" || sections.some(section => section.dataset.group === group));
+  catalogueRail.hidden = !catalogue;
+  appBrowse.dataset.catalogue = String(catalogue);
+  appBrowse.dataset.toolGroup = catalogue && group !== "all" ? group : "";
+  catalogueButtons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.catalogueGroup === group)));
+  const selected = catalogueButtons.find(button => button.dataset.catalogueGroup === group);
+  if (selected && catalogueRail.clientWidth) {
+    const railRect = catalogueRail.getBoundingClientRect(), buttonRect = selected.getBoundingClientRect();
+    if (buttonRect.left < railRect.left || buttonRect.right > railRect.right)
+      catalogueRail.scrollLeft += buttonRect.left - railRect.left - (railRect.width - buttonRect.width) / 2;
+  }
   appCommand.dataset.compact = String(!home);
   appBottom.hidden = false;
   groupsEl.hidden = home || flat;
@@ -153,6 +197,7 @@ function render() {
       if (visible.has(card.id)) n++;
     }
     section.hidden = n === 0;
+    section.dataset.visibleCount = String(n);
     section.querySelector(".section-count").textContent = String(n);
   }
   categoryButtons.forEach(button => {
