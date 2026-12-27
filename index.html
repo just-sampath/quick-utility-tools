@@ -24,7 +24,7 @@
   <link rel="modulepreload" href="./assets/js/common.js">
   <link rel="stylesheet" href="./assets/css/style.css">
 </head>
-<body class="workspace-home-body">
+<body class="workspace-home-body app-launcher">
   <header class="site-header">
     <div class="container">
       <a class="brand" href="./index.html">
@@ -47,9 +47,11 @@
     <div class="container workspace-shell">
       <aside class="workspace-nav">
         <p class="workspace-eyebrow">YOUR WORKSPACE</p>
-        <nav class="category-nav" aria-label="Tool categories">
-          <button type="button" class="category-button" data-group-filter="all" aria-pressed="true"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span>All tools</span><small>33</small></button>
+        <nav class="category-nav" aria-label="Workspace navigation">
+          <button type="button" class="category-button" data-group-filter="home" aria-pressed="true"><span class="category-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg></span><span>Home</span></button>
+          <button type="button" class="category-button" data-group-filter="all" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span>All tools</span><small>33</small></button>
           <button type="button" class="category-button" data-group-filter="favorites" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/></svg></span><span>Favourites</span><small id="favoriteCount">0</small></button>
+          <button type="button" class="category-button" data-group-filter="recent" aria-pressed="false"><span class="category-symbol"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.5-6.2M3 4v7h7M12 7v5l4 2"/></svg></span><span>Recently opened</span><small id="recentCount">0</small></button>
           <p class="category-label">BROWSE BY TASK</p>
           <button type="button" class="category-button" data-group-filter="compress" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6M20 20h-6v-6M10 4 4 10M14 20l6-6"/></svg></span><span>Compress &amp; resize</span><small>4</small></button>
           <button type="button" class="category-button" data-group-filter="convert" aria-pressed="false"><span class="category-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4"/></svg></span><span>Convert files</span><small>5</small></button>
@@ -63,7 +65,7 @@
         <div class="workspace-privacy"><span class="privacy-dot" aria-hidden="true"></span><strong>Private by design</strong><p>Processing stays in your browser. No account, no file uploads.</p></div>
       </aside>
       <div class="workspace-content">
-        <section class="hero workspace-hero">
+        <section class="hero workspace-hero app-command" id="appCommand">
           <svg class="hero-art" viewBox="0 0 220 190" aria-hidden="true" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle class="art-faint" cx="113" cy="94" r="76" stroke-dasharray="3 7"/>
             <g transform="rotate(-13 90 91)"><rect class="art-back" x="38" y="30" width="90" height="116" rx="12"/><path class="art-faint" d="M53 57h59M53 65h45M53 73h51"/></g>
@@ -71,12 +73,50 @@
             <g transform="translate(38 109)"><rect class="art-mint" x="0" y="0" width="57" height="57" rx="17"/><path class="art-ink" d="M19 26v-7a9 9 0 0 1 18 0v7M16 26h25v19H16zM28.5 34v4"/></g>
             <path class="art-star" d="m195 30 3 9 9 3-9 3-3 9-3-9-9-3 9-3zM24 21l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>
           </svg>
-          <div class="hero-copy"><span class="workspace-eyebrow hero-kicker">PRIVATE BY DESIGN · 33 FREE TOOLS</span><h1>Get things done. <span class="hero-second">Keep them yours.</span></h1><p>PDFs, images, documents and money. The tools you need, without giving up your files.</p></div>
-          <div class="home-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="toolSearch" class="input" type="search" placeholder="Search tools, e.g. compress PDF" aria-label="Search tools" autocomplete="off"><kbd class="search-kbd" aria-hidden="true">/</kbd></div>
+          <div class="hero-copy"><span class="workspace-eyebrow hero-kicker"><span class="app-status-dot"></span> PERSONAL WORKSPACE</span><h1>What do you want<br class="desktop-break"> to do today?</h1><p>33 free tools. Your files stay yours.</p></div>
+          <div class="home-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="toolSearch" class="input" type="search" placeholder="Search 33 tools…" aria-label="Search tools" autocomplete="off"><kbd class="search-kbd" aria-hidden="true">/</kbd></div>
           <div class="workspace-examples"><span>Try:</span><button type="button" data-query="compress PDF">Compress PDF</button><button type="button" data-query="add text to PDF">Add text to PDF</button><button type="button" data-query="credit card statement">Credit card statement</button></div>
         </section>
-        <section id="quickShelf" class="quick-shelf" hidden><div class="workspace-section-heading"><h2 id="quickTitle">Quick picks</h2><span id="quickHint">Start with a common task</span></div><div class="quick-grid" id="quickItems"></div></section>
-        <div class="workspace-browse"><div><h2 id="browseTitle">Explore all tools</h2><p id="browseSubtitle" aria-live="polite">33 tools · choose a task or search</p></div>
+        <section id="appHome" class="app-home-panel" hidden aria-label="Home">
+          <div class="app-section-title"><div><h2>Browse by task</h2><p>One place for all your everyday jobs.</p></div><button type="button" class="app-text-button" data-open-group="all">All 33 tools →</button></div>
+          <div class="app-category-grid">
+            <button class="app-category" type="button" data-open-group="compress" data-tool-group="compress">
+              <span class="app-category-top"><span class="app-category-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6M20 20h-6v-6M10 4 4 10M14 20l6-6"/></svg></span><span class="app-category-count">4 tools</span></span>
+              <strong>Compress &amp; resize</strong><span class="app-category-description">Smaller files, exact sizes</span><span class="app-category-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+            </button>
+            <button class="app-category" type="button" data-open-group="convert" data-tool-group="convert">
+              <span class="app-category-top"><span class="app-category-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4"/></svg></span><span class="app-category-count">5 tools</span></span>
+              <strong>Convert files</strong><span class="app-category-description">Change file formats</span><span class="app-category-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+            </button>
+            <button class="app-category" type="button" data-open-group="edit" data-tool-group="edit">
+              <span class="app-category-top"><span class="app-category-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/></svg></span><span class="app-category-count">4 tools</span></span>
+              <strong>Edit &amp; organise</strong><span class="app-category-description">Arrange, crop and print</span><span class="app-category-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+            </button>
+            <button class="app-category" type="button" data-open-group="forms" data-tool-group="forms">
+              <span class="app-category-top"><span class="app-category-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 4-1 12-12-3-3L5 16l-1 4Zm10-13 3 3"/></svg></span><span class="app-category-count">4 tools</span></span>
+              <strong>Forms &amp; signatures</strong><span class="app-category-description">Fill, create and sign</span><span class="app-category-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+            </button>
+            <button class="app-category" type="button" data-open-group="privacy" data-tool-group="privacy">
+              <span class="app-category-top"><span class="app-category-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7v5c0 4 4 7 8 9 4-2 8-5 8-9V7l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="app-category-count">7 tools</span></span>
+              <strong>Privacy &amp; security</strong><span class="app-category-description">Redact, protect, inspect</span><span class="app-category-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+            </button>
+            <button class="app-category" type="button" data-open-group="finance" data-tool-group="finance">
+              <span class="app-category-top"><span class="app-category-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5h12M6 9h12M7 5c8 0 8 8 0 8h-1l9 7"/></svg></span><span class="app-category-count">3 tools</span></span>
+              <strong>Money &amp; statements</strong><span class="app-category-description">Understand your spending</span><span class="app-category-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+            </button>
+            <button class="app-category" type="button" data-open-group="scan" data-tool-group="scan">
+              <span class="app-category-top"><span class="app-category-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V4h4m8 0h4v4m0 8v4h-4m-8 0H4v-4M7 12h10"/></svg></span><span class="app-category-count">3 tools</span></span>
+              <strong>Scan &amp; extract</strong><span class="app-category-description">Scan documents, extract text</span><span class="app-category-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+            </button>
+            <button class="app-category" type="button" data-open-group="everyday" data-tool-group="everyday">
+              <span class="app-category-top"><span class="app-category-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 14 9l7 3-7 3-2 7-2-7-7-3 7-3 2-7Z"/></svg></span><span class="app-category-count">3 tools</span></span>
+              <strong>Everyday utilities</strong><span class="app-category-description">Photos, QR codes and more</span><span class="app-category-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>
+            </button>
+          </div>
+          <section id="quickShelf" class="quick-shelf" hidden><div class="workspace-section-heading"><h2 id="quickTitle">Quick picks</h2><button class="app-text-button" type="button" id="quickMore" data-open-group="all">View all →</button><span id="quickHint" class="visually-hidden">Handy shortcuts</span></div><div class="quick-grid" id="quickItems"></div></section>
+          <div class="app-trust-strip"><span class="app-trust-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7v5c0 4 4 7 8 9 4-2 8-5 8-9V7l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg></span><div><strong>Built to respect your files.</strong><p>No account. No uploads. Processing happens on this device.</p></div></div>
+        </section>
+        <div class="workspace-browse" id="appBrowse"><div><h2 id="browseTitle">Explore all tools</h2><p id="browseSubtitle" aria-live="polite">33 tools · choose a task or search</p></div>
           <div class="filter-pills" role="group" aria-label="Filter by file type"><button class="filter-pill" type="button" data-filter="all" aria-pressed="true">All <span class="pill-count">33</span></button><button class="filter-pill" type="button" data-filter="pdf" aria-pressed="false">PDF <span class="pill-count">22</span></button><button class="filter-pill" type="button" data-filter="image" aria-pressed="false">Images <span class="pill-count">11</span></button></div>
         </div>
         <div class="tool-groups" id="toolGroups">
@@ -424,6 +464,12 @@
     </div>
   </main>
 
+  <nav class="app-bottom-nav" id="appBottomNav" aria-label="Mobile navigation" hidden>
+    <button type="button" data-group-filter="home" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg><span>Home</span></button>
+    <button type="button" data-group-filter="all" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Tools</span></button>
+    <button type="button" data-group-filter="favorites" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"/></svg><span>Saved</span></button>
+    <button type="button" data-group-filter="recent" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.5-6.2M3 4v7h7M12 7v5l4 2"/></svg><span>Recent</span></button>
+  </nav>
   <footer class="site-footer">
     <div class="container">© Quick Utility Tools. Files never leave your device.</div>
   </footer>

@@ -50,7 +50,13 @@ function writeList(key, value) {
 }
 let favorites = readList("favorites");
 let recent = readList("recent").slice(0, 6);
-let group = "all";
+const appHome = document.getElementById("appHome");
+const appBrowse = document.getElementById("appBrowse");
+const appCommand = document.getElementById("appCommand");
+const appBottom = document.getElementById("appBottomNav");
+const validGroups = new Set(["home", "all", "favorites", "recent", ...sections.map(section => section.dataset.group)]);
+const groupFromHash = () => validGroups.has(location.hash.slice(1)) ? location.hash.slice(1) : "home";
+let group = groupFromHash();
 let format = "all";
 
 function rank(card, raw) {
@@ -94,6 +100,7 @@ function decorate(card, el = card.el) {
 }
 function updateFavorites() {
   document.getElementById("favoriteCount").textContent = String(favorites.length);
+  document.getElementById("recentCount").textContent = String(recent.length);
   document.querySelectorAll("[data-favorite]").forEach(button => {
     const card = byId.get(button.dataset.favorite);
     const pinned = favorites.includes(card.id);
@@ -108,21 +115,37 @@ for (const card of cards) {
   marker.replaceWith(decorate(card));
 }
 function renderShelf() {
-  shelf.hidden = group !== "all" || format !== "all" || Boolean(searchInput.value.trim());
+  shelf.hidden = group !== "home" || Boolean(searchInput.value.trim());
   if (shelf.hidden) return;
-  const ids = recent.length ? recent.slice(0, 3) : ["pdf-size-reducer", "pdf-merge-split", "credit-card-statement-analyser"];
+  const ids = recent.length ? recent.slice(0, 4) : ["pdf-size-reducer", "pdf-merge-split", "image-size-reducer", "credit-card-statement-analyser"];
   document.getElementById("quickTitle").textContent = recent.length ? "Recently opened" : "Quick picks";
   document.getElementById("quickHint").textContent = recent.length ? "Stored on this browser" : "Start with a common task";
   shelfItems.replaceChildren(...ids.map(id => decorate(byId.get(id), byId.get(id).el.cloneNode(true))));
+  const more = document.getElementById("quickMore");
+  more.dataset.openGroup = recent.length ? "recent" : "all";
+  more.textContent = recent.length ? "View history →" : "View all →";
+  if (recent.length) appHome.prepend(shelf);
+  else appHome.insertBefore(shelf, appHome.querySelector(".app-trust-strip"));
 }
 function render() {
   const query = searchInput.value.trim();
-  const matches = cards.filter(card => (group === "all" || (group === "favorites" ? favorites.includes(card.id) : card.group === group)) && (format === "all" || card.format === format)).map(card => ({ card, score: rank(card, query) })).filter(item => !query || item.score >= 0).sort((a,b) => b.score - a.score);
+  const home = group === "home" && !query;
+  const membership = card => query || group === "all" || group === "home" ||
+    (group === "favorites" ? favorites.includes(card.id) : group === "recent" ? recent.includes(card.id) : card.group === group);
+  const ranked = cards.filter(membership)
+    .map(card => ({ card, score: rank(card, query) })).filter(item => !query || item.score >= 0)
+    .sort((a,b) => b.score - a.score || (group === "recent" && !query ? recent.indexOf(a.card.id) - recent.indexOf(b.card.id) : 0));
+  const matches = ranked.filter(({ card }) => format === "all" || card.format === format);
   const visible = new Set(matches.map(item => item.card.id));
-  const flat = Boolean(query) || group === "favorites";
-  groupsEl.hidden = flat;
-  results.hidden = !flat;
-  results.replaceChildren(...(flat ? matches.map(({card}) => decorate(card, card.el.cloneNode(true))) : []));
+  const flat = Boolean(query) || group === "favorites" || group === "recent";
+  appHome.hidden = !home;
+  appBrowse.hidden = home;
+  appCommand.dataset.compact = String(!home);
+  appBottom.hidden = false;
+  groupsEl.hidden = home || flat;
+  groupsEl.dataset.singleGroup = String(sections.some(section => section.dataset.group === group) && !query);
+  results.hidden = home || !flat;
+  results.replaceChildren(...(!home && flat ? matches.map(({card}) => decorate(card, card.el.cloneNode(true))) : []));
   for (const section of sections) {
     let n = 0;
     for (const card of cards.filter(card => card.group === section.dataset.group)) {
@@ -132,21 +155,44 @@ function render() {
     section.hidden = n === 0;
     section.querySelector(".section-count").textContent = String(n);
   }
-  categoryButtons.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.groupFilter === group)));
-  pills.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.filter === format)));
-  document.getElementById("browseTitle").textContent = query ? "Search results" : group === "all" ? "Explore all tools" : group === "favorites" ? "Your favourites" : categoryButtons.find(button => button.dataset.groupFilter === group).children[1].textContent;
-  document.getElementById("browseSubtitle").textContent = matches.length + (matches.length === 1 ? " tool" : " tools") + (query ? " found" : "");
-  empty.hidden = matches.length > 0;
-  document.getElementById("emptyMessage").textContent = group === "favorites" && !favorites.length ? "No favourites yet. Star any tool to keep it here." : "No tools match your search or filter.";
+  categoryButtons.forEach(button => {
+    const target = button.dataset.groupFilter;
+    const nestedMobile = button.closest(".app-bottom-nav") && target === "all" && sections.some(section => section.dataset.group === group);
+    button.setAttribute("aria-pressed", String(query ? target === "all" : target === group || nestedMobile));
+  });
+  const pdfCount = ranked.filter(({ card }) => card.format === "pdf").length;
+  const imageCount = ranked.length - pdfCount;
+  pills[0].parentElement.hidden = format === "all" && (!pdfCount || !imageCount);
+  pills.forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.filter === format));
+    button.querySelector(".pill-count").textContent = String(button.dataset.filter === "all" ? ranked.length : button.dataset.filter === "pdf" ? pdfCount : imageCount);
+  });
+  document.getElementById("browseTitle").textContent = query ? "Search results" : group === "all" ? "All tools" : group === "favorites" ? "Your favourites" : group === "recent" ? "Recently opened" : group === "home" ? "All tools" : categoryButtons.find(button => button.dataset.groupFilter === group).children[1].textContent;
+  const single = !query && sections.find(section => section.dataset.group === group);
+  document.getElementById("browseSubtitle").textContent = matches.length + (matches.length === 1 ? " tool" : " tools") + (query ? " found" : single ? " · " + single.querySelector(".group-blurb").textContent : "");
+  empty.hidden = home || matches.length > 0;
+  document.getElementById("emptyMessage").textContent = group === "favorites" && !favorites.length ? "No favourites yet. Star any tool to keep it here." : group === "recent" && !recent.length ? "No recently opened tools yet. Open a tool and come back here." : "No tools match your search or filter.";
   renderShelf();
   updateFavorites();
 }
-categoryButtons.forEach(button => button.addEventListener("click", () => { group = button.dataset.groupFilter; format = "all"; searchInput.value = ""; render(); }));
+function navigate(next) {
+  if (!validGroups.has(next)) return;
+  searchInput.value = "";
+  format = "all";
+  group = next;
+  if (location.hash !== "#" + next) history.pushState(null, "", "#" + next);
+  render();
+  window.scrollTo(0, 0);
+}
+categoryButtons.forEach(button => button.addEventListener("click", () => navigate(button.dataset.groupFilter)));
+document.querySelectorAll("[data-open-group]").forEach(button => button.addEventListener("click", () => navigate(button.dataset.openGroup)));
 pills.forEach(button => button.addEventListener("click", () => { format = button.dataset.filter; render(); }));
-searchInput.addEventListener("input", () => { group = "all"; format = "all"; render(); });
-document.querySelectorAll("[data-query]").forEach(button => button.addEventListener("click", () => { searchInput.value = button.dataset.query; group = "all"; format = "all"; render(); searchInput.focus(); }));
-document.getElementById("toolEmptyReset").addEventListener("click", () => { searchInput.value = ""; group = format = "all"; render(); searchInput.focus(); });
-window.addEventListener("pageshow", () => { favorites = readList("favorites"); recent = readList("recent").slice(0,6); render(); });
+searchInput.addEventListener("input", () => { format = "all"; render(); });
+document.querySelectorAll("[data-query]").forEach(button => button.addEventListener("click", () => { searchInput.value = button.dataset.query; format = "all"; render(); searchInput.focus(); }));
+document.getElementById("toolEmptyReset").addEventListener("click", () => navigate("all"));
+window.addEventListener("popstate", () => { group = groupFromHash(); format = "all"; searchInput.value = ""; render(); });
+window.addEventListener("hashchange", () => { group = groupFromHash(); format = "all"; searchInput.value = ""; render(); });
+window.addEventListener("pageshow", () => { group = groupFromHash(); favorites = readList("favorites"); recent = readList("recent").slice(0,6); render(); });
 window.addEventListener("storage", event => { if (Object.values(storageKeys).includes(event.key)) { favorites = readList("favorites"); recent = readList("recent").slice(0,6); render(); } });
 document.addEventListener("keydown", event => {
   if (event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName) && !document.activeElement?.isContentEditable) {
