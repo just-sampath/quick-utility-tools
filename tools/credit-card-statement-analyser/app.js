@@ -289,6 +289,7 @@ function drill(patch) {
   merchantFilter = patch.merchant || "";
   for (const [key, v] of Object.entries(patch)) if (key !== "merchant") $(key).value = v;
   selection.clear(); shown = 50; showView("transactions");
+  if (Object.keys(patch).some(key => key !== "merchant")) document.querySelector(".workspace-filter-disclosure").open = true;
   if (patch.fromDate || patch.toDate || patch.minAmount || patch.maxAmount) document.querySelector(".cc-advanced").open = true;
   renderTransactions();
   $("transactionsTitle").scrollIntoView({ block: "start", behavior: "smooth" });

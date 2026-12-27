@@ -1,6 +1,8 @@
 # Quick Utility Tools
 
-Small tools that run entirely in your browser. No account, no install, no uploads.
+Small tools that run entirely in your browser. No account, no install required, no uploads.
+
+The launcher groups tools by task, with search, favourites and recently opened tools. Only tool IDs are saved for those shortcuts, never filenames or file contents, and the recent list has a Clear button. Each utility has its own focused, task-coloured screen and related-tool links; those links open a separate workspace without transferring files. The site has not been made installable or offline-ready.
 
 **Live:** [just-sampath.github.io/quick-utility-tools](https://just-sampath.github.io/quick-utility-tools/)
 
@@ -346,8 +348,8 @@ Needs Node 18 or later and nothing else. The script checks that every script par
 index.html                     home page with the tool cards
 LICENSE                        MIT License for the code in this repository
 assets/css/style.css           shared styles and theme tokens
-assets/js/common.js            theme toggle, worker job runner, file and status helpers
-assets/js/home.js              home page filter and search
+assets/js/common.js            theme and recent tool IDs, worker job runner, file and status helpers
+assets/js/home.js              launcher navigation, ranked search, catalogue and local tool shortcuts
 assets/js/qpdf.js              shared qpdf-wasm loader for PDF workers
 assets/js/pdf-images.js        PDF image finder and resizer shared by the PDF Size Reducer and PDF to Exact Size workers
 assets/js/pdf-extract-images.js PDF picture finder for the PDF Image Extractor: original JPEGs and lossless PNGs
