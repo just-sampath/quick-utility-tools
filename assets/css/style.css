@@ -1983,6 +1983,117 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   height: 100%;
 }
 
+.rd-view {
+  display: block;
+  width: 100%;
+  height: max(250px, 62svh);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg-subtle);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: crosshair;
+}
+
+.rd-view[data-mode="move"] {
+  cursor: grab;
+}
+
+.rd-view:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.rd-tip {
+  min-height: 2.6em;
+}
+
+.rd-page-word {
+  display: none;
+}
+
+.rd-bar {
+  padding: 6px;
+}
+
+.rd-bar .sg-nav {
+  gap: 4px;
+}
+
+.rd-bar .sg-page input[type="text"] {
+  width: 46px;
+}
+
+.rd-fit {
+  min-width: 58px;
+  padding-inline: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rd-mode {
+  flex: 1 1 230px;
+}
+
+.rd-mode span {
+  min-height: 44px;
+}
+
+.rd-edits {
+  display: flex;
+  flex: 1 1 280px;
+  gap: 8px;
+}
+
+.rd-edits > .btn {
+  flex: 1 1 0;
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
+.rd-notes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 640px) {
+  .rd-page-word {
+    display: inline;
+  }
+
+  .rd-bar {
+    padding: 8px;
+  }
+
+  .rd-bar .sg-nav {
+    gap: 6px;
+  }
+
+  .rd-bar .sg-page input[type="text"] {
+    width: 56px;
+  }
+
+  .rd-fit {
+    min-width: 68px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .rd-view {
+    height: max(420px, calc(100svh - var(--header-h) - 200px));
+  }
+
+  .rd-tip {
+    min-height: 0;
+  }
+}
+
 .sg-mark {
   position: absolute;
   touch-action: none;

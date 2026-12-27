@@ -3964,6 +3964,17 @@ await section("Settings lock while a tool works", async () => {
   }
 });
 
+await section("PDF Redaction page", () => {
+  for (const name of ["pdf-redaction-touch"]) {
+    try {
+      execFileSync(process.execPath, [path.join(ROOT, "tests", name + ".mjs")], { stdio: "pipe" });
+      check(name + " focused tests", true);
+    } catch (e) {
+      check(name + " focused tests", false, String(e.stdout || "") + String(e.stderr || ""));
+    }
+  }
+});
+
 await section("QR Code UPI page", async () => {
   const { encodeQr, qrSvg } = await importModule("tools/qr-code/qr-encode.js");
   let lastMade = "";

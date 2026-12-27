@@ -60,13 +60,20 @@ export async function openPdf(bytes, password = "") {
   }
 }
 
-export async function drawPdfPage(page, viewport) {
+export async function drawPdfPage(page, viewport, { width = viewport.width, height = viewport.height, signal, operationsFilter } = {}) {
   const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.floor(viewport.width));
-  canvas.height = Math.max(1, Math.floor(viewport.height));
+  canvas.width = Math.max(1, Math.floor(width));
+  canvas.height = Math.max(1, Math.floor(height));
   const ctx = canvas.getContext("2d", { alpha: false });
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvasContext: ctx, viewport, background: "#ffffff" }).promise;
+  const task = page.render({ canvasContext: ctx, viewport, background: "#ffffff", operationsFilter });
+  signal?.addEventListener("abort", () => task.cancel());
+  try {
+    await task.promise;
+  } catch (err) {
+    canvas.width = canvas.height = 0;
+    throw err;
+  }
   return canvas;
 }

@@ -198,6 +198,8 @@ Arranges selected pages on A4 or Letter sheets in 1/2/4/6/9-up or folded booklet
 
 Permanently masks selected areas in a new PDF. All pages are rendered into a fresh image-only PDF so underlying text and original metadata are not carried over. Review every page before sharing; selectable text, forms and certificate signatures are not preserved.
 
+- Tap or click a word to cover it, or drag a box over anything. On a phone, two fingers zoom and move the page, a lens shows what's under your finger, and boxes can be moved, resized and deleted.
+
 ## Image tools
 
 ### Image Size Reducer
@@ -401,6 +403,7 @@ tests/check.mjs                dependency-free checks (node tests/check.mjs)
 tests/bank-statements.mjs      made-up bank statements for the checks
 tests/image-redaction.mjs      bounds, mask drawing and input validation
 tests/pdf-redaction.mjs        fresh redaction PDF output and geometry
+tests/pdf-redaction-touch.mjs  zoom, simulated touch, word picking and result messages
 tests/pdf-print-layout.mjs     sheet geometry and booklet order
 tests/pdf-to-word.mjs          DOCX packaging and text extraction
 tests/pdf-form-creator.mjs     real qpdf AcroForm tests
