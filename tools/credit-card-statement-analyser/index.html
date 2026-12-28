@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-NIbsNzMLDqTQTefGU0DvzK3YOABC6Q9wbLwYT0x2RF0=' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src data: blob:; worker-src 'self' blob:; connect-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-NIbsNzMLDqTQTefGU0DvzK3YOABC6Q9wbLwYT0x2RF0=' https://cdn.jsdelivr.net blob: 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src data: blob:; worker-src 'self' blob:; connect-src 'self' https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f4f3ef" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#171720" media="(prefers-color-scheme: dark)">
@@ -28,6 +28,7 @@
   <link rel="modulepreload" href="../bank-statement/statement.js">
   <link rel="modulepreload" href="../bank-statement-analyser/analysis.js">
   <link rel="modulepreload" href="./card.js">
+  <link rel="modulepreload" href="./issuer-layouts.js">
   <link rel="modulepreload" href="./workspace.js">
   <link rel="stylesheet" href="../../assets/css/style.css">
 </head>
@@ -75,7 +76,7 @@
     <div class="cc-layout">
     <section class="cc-import cc-panel" id="statementLibraryPanel" aria-labelledby="importTitle">
       <div class="cc-section-head">
-        <div><p class="cc-kicker">LIBRARY</p><h2 id="importTitle">Statements</h2><p class="hint">Import a text PDF, even if it is password protected.</p></div>
+        <div><p class="cc-kicker">LIBRARY</p><h2 id="importTitle">Statements</h2><p class="hint">Import a statement PDF, even if password protected. Image-based statements use local OCR.</p></div>
         <div class="cc-head-actions"><button class="btn btn-primary" id="importBtn" type="button">+ Import statement</button><button class="btn btn-secondary" id="importSettingsToggle" type="button" hidden aria-expanded="false" aria-controls="importSettings">Import settings</button></div>
       </div>
       <p id="storageStatus" class="hint cc-storage-status" role="status" aria-live="polite"></p>
@@ -120,6 +121,7 @@
       <nav class="cc-jump" aria-label="Statement workspace">
         <button type="button" data-view="overview" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Overview</button>
         <button type="button" data-view="insights" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18M7 17v-5M12 17V7M17 17V9"/></svg>Insights</button>
+        <button type="button" data-view="billing" aria-pressed="false">Bills &amp; EMIs</button>
         <button type="button" data-view="transactions" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/></svg>Transactions</button>
       </nav>
       <p id="workspacePersistence" class="cc-persistence-note" role="status" aria-live="polite"></p>
@@ -133,9 +135,11 @@
           </div>
         </div>
         <div class="cc-rename" id="renamePanel" hidden><label class="field-label" for="statementName">Statement name</label><input class="input" id="statementName" maxlength="100"><button class="btn btn-primary" id="saveName" type="button">Save</button><button class="btn btn-secondary" id="cancelName" type="button">Cancel</button></div>
+        <p id="importVerification" class="cc-persistence-note" role="status"></p>
+        <div class="cc-metrics" id="billSummary" hidden><div class="cc-metric cc-metric-emphasis"><span>Printed bill amount due</span><strong id="billDue"></strong><small>Read from the statement · not a live balance</small></div><div class="cc-metric"><span>Printed minimum due</span><strong id="billMinimum"></strong><small>Not a recommended payment amount</small></div></div>
         <div class="cc-metrics">
-          <div class="cc-metric cc-metric-emphasis"><span>Net spending</span><strong id="netSpend"></strong><small>Debits minus refunds · not amount due</small></div>
-          <div class="cc-metric"><span>Purchases &amp; fees</span><strong id="spend"></strong><small id="feeDetail"></small></div>
+          <div class="cc-metric cc-metric-emphasis"><span>Net spending</span><strong id="netSpend"></strong><small>Debits less classified refunds · not amount due</small></div>
+          <div class="cc-metric"><span>Total debits</span><strong id="spend"></strong><small id="feeDetail"></small></div>
           <div class="cc-metric"><span>Refunds &amp; reversals</span><strong class="cc-credit" id="refunds"></strong><small id="otherCredits"></small></div>
           <div class="cc-metric"><span>Card payments</span><strong id="payments"></strong><small>Excluded from spending</small></div>
         </div>
@@ -152,6 +156,14 @@
         </div>
         <section class="cc-overview-highlight" aria-labelledby="overviewHighlightsTitle"><div class="cc-section-head"><div><p class="cc-kicker">AT A GLANCE</p><h3 id="overviewHighlightsTitle">Spending highlights</h3></div><button class="btn btn-secondary" type="button" id="openInsights">Explore insights</button></div><div class="cc-highlight-grid"><div><span>Average debit</span><strong id="overviewAverage"></strong></div><div><span>Largest debit</span><strong id="overviewLargest"></strong></div><div><span>Most expensive description</span><strong id="overviewMerchant"></strong><small id="overviewMerchantAmount"></small></div></div><div class="cc-overview-chart"><h3>Recent spending days</h3><p class="hint" id="overviewChartHint"></p><div id="overviewChart" class="cc-chart" aria-live="off"></div></div></section>
         <details class="info-disclosure cc-verification"><summary id="verificationTitle">Statement checks</summary><p class="hint" id="verificationLead"></p><ul class="bs-notes" id="warnings"></ul></details>
+      </section>
+
+      <section class="cc-panel cc-breakdown" data-pane="billing" hidden aria-labelledby="billingTitle">
+        <div class="cc-section-head"><div><p class="cc-kicker">BILLING CENTRE</p><h2 id="billingTitle">Bills &amp; instalments</h2><p class="hint">Printed statement balances and instalments, not your current outstanding balance. Select a row to review the original transaction.</p></div></div>
+        <p class="cc-persistence-note" id="billingVerification"></p>
+        <div class="cc-insight-strip"><div><span>Printed amount due</span><strong id="billingDue"></strong></div><div><span>Printed minimum due</span><strong id="billingMinimum"></strong></div><div><span>Instalments identified</span><strong id="billingEmi"></strong></div></div>
+        <div class="cc-breakdown-grid"><div class="cc-insight-card"><h3>Printed bill breakdown</h3><p class="hint">Amounts read from the statement; not estimates from spending.</p><ul id="billingBreakdown" class="cc-insight-list"></ul></div><div class="cc-insight-card"><h3>Instalments in this statement</h3><p class="hint">Only identified instalment debits. Remaining principal and future dues are not inferred.</p><ul id="billingEmiRows" class="cc-insight-list"></ul></div></div>
+        <div class="cc-insight-card"><h3>Saved statement bills</h3><p class="hint">Individual statements may overlap or refer to the same card. Do not add their dues together.</p><ul id="billingStatements" class="cc-insight-list"></ul></div>
       </section>
 
       <section class="cc-panel cc-breakdown" data-pane="insights" hidden aria-labelledby="breakdownTitle">
@@ -221,7 +233,7 @@
         <div class="cc-dialog-actions"><button class="btn btn-secondary" type="button" id="cancelEdit">Cancel</button><button class="btn btn-primary" type="submit">Save changes</button></div>
       </form>
     </dialog>
-    <details class="info-disclosure cc-limits"><summary>Supported files, privacy &amp; limits</summary><p>Recognises readable INR transaction tables with date, description and amount columns. Common HDFC, SBI Card and ICICI-style layouts have been tested only with synthetic statements. Scans, unsupported columns and ambiguous foreign-currency lines may need manual review. Amounts are never silently corrected. Classification is a suggestion; this tool does not calculate your actual bill or due amount.</p><p>Local storage is browser-specific and unencrypted. Clearing browser data removes your saved statements. Export a CSV or statement backup before deleting anything. The original PDF and password are never stored; extracted transaction details may still contain sensitive information.</p></details>
+    <details class="info-disclosure cc-limits"><summary>Supported files, privacy &amp; limits</summary><p>Recognises INR transaction tables and selected issuer-specific formats. Scanned PDFs use English OCR on your device. Printed totals are independently compared with extracted transactions. An OCR or reconciliation warning means the figures require manual checking; no amounts are silently adjusted. The printed amount due is from that statement, not your current balance. Categories are suggestions.</p><p>Local storage is browser-specific and unencrypted. Clearing browser data removes your saved statements. Export a CSV or statement backup before deleting anything. The original PDF and password are never stored; extracted transaction details may still contain sensitive information.</p></details>
     <aside class="tool-companions" aria-label="Related tools"><div class="tool-companion-heading"><strong>Related tools</strong><span>Start a separate task</span></div><div class="tool-companion-links"><a href="../bank-statement-analyser/index.html"><span>Bank Statement Analyser</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a><a href="../bank-statement/index.html"><span>Bank Statement to Excel</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></a></div></aside>
   </main>
 

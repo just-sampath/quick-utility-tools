@@ -1,6 +1,9 @@
 export const PREFIX = "qut-card-statement-v1:";
+import { CHECK_LABELS } from "./issuer-layouts.js";
 export const ACTIVE_KEY = "qut-card-active-v1";
-export const KINDS = ["Purchase", "Fees & interest", "Payment", "Refund / credit", "Other credit"];
+export const DEBIT_KINDS = ["Purchase", "Fees & interest", "EMI installment"];
+export const CREDIT_KINDS = ["Payment", "Refund / credit", "Other credit"];
+export const KINDS = [...DEBIT_KINDS, ...CREDIT_KINDS];
 const MAX_ROWS = 20000;
 const string = (v, max) => typeof v === "string" ? v.slice(0, max) : "";
 const validAmount = value => Number.isSafeInteger(value) && value >= 0;
@@ -20,29 +23,54 @@ export function validateStatement(value) {
     debit += row.debit; credit += row.credit;
     if (!Number.isSafeInteger(debit) || !Number.isSafeInteger(credit)) return null;
     seen.add(row.id);
-    const allowed = row.credit > 0 ? KINDS.slice(2) : KINDS.slice(0, 2);
+    const allowed = row.credit > 0 ? CREDIT_KINDS : DEBIT_KINDS;
     rows.push({
       id: row.id, date: row.date, description: string(row.description, 4000), debit: row.debit, credit: row.credit,
       kind: allowed.includes(row.kind) ? row.kind : allowed[0],
       source: string(row.source, 100), label: labels(row), note: notes(row), reviewed: row.reviewed === true, flagged: row.flagged === true,
-      override: allowed.includes(row.override) ? row.override : "",
+      override: allowed.includes(row.override) ? row.override : "", bucket: string(row.bucket, 50),
     });
   }
   const reported = {};
-  for (const key of ["total debits", "total credits", "total purchases", "total payments", "total refunds"]) {
+  for (const key of Object.keys(CHECK_LABELS)) {
     if (validAmount(value.reported?.[key])) reported[key] = value.reported[key];
+  }
+  // Backup/import records are not authoritative calculations. Recompute
+  // printed-total checks from immutable monetary rows, never trust saved sums.
+  const layout = string(value.metadata?.layout, 20);
+  let checks = {};
+  if (layout === "slice") {
+    checks = {spends:0,"combined credits":0,cashback:0,emi:0,interest:0,surcharge:0};
+    for (const row of rows) {
+      const creditBucket = ["combined credits","cashback"].includes(row.bucket);
+      if (!Object.hasOwn(checks,row.bucket) || (creditBucket ? row.debit!==0 : row.credit!==0)) return null;
+      checks[row.bucket] += creditBucket ? row.credit : row.debit;
+    }
+    if (Object.keys(checks).every(k=>Object.hasOwn(reported,k))) checks["amount due"] = debit-credit;
+  } else if (layout === "scapia" || layout === "hdfc") {
+    checks = {"total debits":debit,"total credits":credit};
+    const keys = layout === "scapia" ? ["previous balance","cash withdrawal","fees and interest"] : ["previous balance","finance charges"];
+    if (keys.every(k=>Object.hasOwn(reported,k))) checks["amount due"] = keys.reduce((n,k)=>n+reported[k],0)+debit-credit;
+  }
+  if (!Object.values(checks).every(Number.isSafeInteger)) return null;
+  const warnings = Array.isArray(value.warnings) ? value.warnings.filter(x => typeof x === "string").map(x => x.slice(0, 4000)).slice(0, MAX_ROWS) : [];
+  for (const [k,n] of Object.entries(checks)) {
+    if (Object.hasOwn(reported,k) && reported[k]!==n && !warnings.some(w=>w.startsWith(CHECK_LABELS[k]+" mismatch"))) warnings.push(CHECK_LABELS[k]+" mismatch: saved rows and printed amount differ.");
+    if (!Object.hasOwn(reported,k) && !warnings.some(w=>w.startsWith("Missing printed "+CHECK_LABELS[k]))) warnings.push("Missing printed "+CHECK_LABELS[k]+"; cannot reconcile.");
   }
   return {
     version: 1, id: value.id, fileName: string(value.fileName, 255), name: string(value.name, 100),
     issuer: string(value.issuer, 100), budget: validAmount(value.budget) ? value.budget : 0, imported: Number.isFinite(value.imported) ? value.imported : 0,
-    rows, warnings: Array.isArray(value.warnings) ? value.warnings.filter(x => typeof x === "string").map(x => x.slice(0, 4000)).slice(0, MAX_ROWS) : [],
+    rows, warnings,
     reported,
+    checks,
+    metadata: {layout, ocr: value.metadata?.ocr===true},
   };
 }
 export function makeStatement(id, fileName, parsed, imported = Date.now()) {
   return validateStatement({
     version: 1, id, fileName, name: parsed.issuer || fileName.replace(/\.pdf$/i, ""), issuer: parsed.issuer || "",
-    imported, warnings: parsed.warnings, reported: parsed.reported,
+    imported, warnings: parsed.warnings, reported: parsed.reported, checks: parsed.checks, metadata: parsed.metadata,
     rows: parsed.rows.map((r, i) => ({ ...r, id: String(i), label: "", note: "", reviewed: false, override: "" })),
   });
 }
@@ -148,13 +176,14 @@ export function spendingInsights(rows) {
   };
 }
 export function cardSummary(rows) {
-  let purchases = 0, fees = 0, payments = 0, refunds = 0, otherCredits = 0, reviewed = 0;
+  let purchases = 0, fees = 0, emi = 0, payments = 0, refunds = 0, otherCredits = 0, reviewed = 0;
   const categories = new Map();
   const months = new Map();
   for (const row of rows) {
     const kind = kindOf(row);
     if (kind === "Purchase") purchases += row.debit;
     if (kind === "Fees & interest") fees += row.debit;
+    if (kind === "EMI installment") emi += row.debit;
     if (kind === "Payment") payments += row.credit;
     if (kind === "Refund / credit") refunds += row.credit;
     if (kind === "Other credit") otherCredits += row.credit;
@@ -168,8 +197,8 @@ export function cardSummary(rows) {
     if (kind === "Payment") entry.payments += row.credit;
     months.set(month, entry);
   }
-  const debit = purchases + fees, credit = payments + refunds + otherCredits;
-  return { purchases, fees, payments, refunds, otherCredits, debit, credit, netSpend: debit - refunds,
+  const debit = purchases + fees + emi, credit = payments + refunds + otherCredits;
+  return { purchases, fees, emi, payments, refunds, otherCredits, debit, credit, netSpend: debit - refunds,
     reviewed, count: rows.length, categories: [...categories].sort((a, b) => b[1] - a[1]),
     months: [...months].sort((a, b) => a[0].localeCompare(b[0])),
   };
