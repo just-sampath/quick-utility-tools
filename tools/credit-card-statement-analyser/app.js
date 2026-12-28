@@ -4,8 +4,9 @@ import { NOT_PDF, BAD_PDF, ENGINE_FAILED, WRONG_PASSWORD, damaged } from "../../
 import { openPdf } from "../../assets/js/pdfjs.js";
 import { pageWords } from "../bank-statement/statement.js";
 import { amount } from "../bank-statement-analyser/analysis.js";
+import { CHECK_LABELS } from "./issuer-layouts.js";
 import { parseCard } from "./card.js";
-import { PREFIX, ACTIVE_KEY, KINDS, makeStatement, fileId, readLibrary, readStatement, writeStatement, removeStatement, clearLibrary, patchRows, cardSummary, dateRange, selectRows, cardCsv, kindOf, validateStatement, mergeEdit, parseBudget, spendingInsights } from "./workspace.js";
+import { PREFIX, ACTIVE_KEY, KINDS, DEBIT_KINDS, CREDIT_KINDS, makeStatement, fileId, readLibrary, readStatement, writeStatement, removeStatement, clearLibrary, patchRows, cardSummary, dateRange, selectRows, cardCsv, kindOf, validateStatement, mergeEdit, parseBudget, spendingInsights } from "./workspace.js";
 
 const $ = id => document.getElementById(id);
 initTheme(document.querySelector(".theme-toggle"));
@@ -50,7 +51,7 @@ function listLibrary() {
     top.append(make("strong", "", r.name || "Card statement"), make("span", "cc-pill", temporary.has(r.id) ? (saved.has(r.id) ? "Unsaved changes" : "Temporary") : "Saved"));
     const meta = make("span", "cc-library-meta", period(r));
     const summary = cardSummary(r.rows);
-    button.append(top, meta, make("span", "cc-library-meta", r.rows.length + " transactions · " + summary.reviewed + " reviewed"), make("strong", "cc-library-amount", amount(summary.netSpend)));
+    button.append(top, meta, make("span", "cc-library-meta", r.rows.length + " transactions · " + summary.reviewed + " reviewed"), make("strong", "cc-library-amount", amount(Object.hasOwn(r.reported,"amount due")?r.reported["amount due"]:summary.netSpend)), make("span","cc-library-meta",Object.hasOwn(r.reported,"amount due")?"Printed bill · "+(r.warnings.length?"review required":"check individual rows"):"Net spending"));
     button.addEventListener("click", () => activate(r.id));
     return button;
   }));
@@ -178,8 +179,13 @@ async function readPdf(password, token = generation) {
       pages.push(pageWords(await page.getTextContent(), page.getViewport({ scale: 1 }))); page.cleanup();
     }
     if (token !== generation) return;
+    if (pages.some(p => !p.words.length)) {
+      const {scanCardPages}=await import("./scan.js");
+      await scanCardPages(doc, pages, message=>showMsg("info",message,true), ()=>token !== generation);
+    }
+    if (token !== generation) return;
     const parsed = parseCard(pages);
-    if (!parsed.ok) { showMsg("error", "No supported transaction table was found. Check that the statement is a readable INR text PDF with date, description and amount columns."); return; }
+    if (!parsed.ok) { showMsg("error", "No supported transaction table was found. Check the document layout and try the original statement if available."); return; }
     const record = makeStatement(fingerprint, picked.name, parsed);
     if (!record) { showMsg("error", "This statement has too many rows or unsupported data. No transactions were saved."); return; }
     if (existingImport(record.id)) {
@@ -187,11 +193,13 @@ async function readPdf(password, token = generation) {
       showMsg("info", "This statement was imported in another tab. Existing annotations are preserved.");
       return;
     }
-    const wantSave = persistNew;
+    const incomplete = parsed.metadata?.ocr && !parsed.reconciled;
+    const wantSave = persistNew && !incomplete;
     track(record, wantSave);
     const savedOkay = saved.has(record.id) && !temporary.has(record.id);
     settingsOpen = false; clearImport(); activate(record.id);
-    if (wantSave && !savedOkay) { mobileLibrary(true); showMsg("error", "Statement imported, but browser storage could not save it. Export your review before closing the page."); }
+    if (incomplete) showMsg("info", "Statement opened for review. OCR or printed totals need checking; this import has not been saved automatically.");
+    else if (wantSave && !savedOkay) { mobileLibrary(true); showMsg("error", "Statement imported, but browser storage could not save it. Export your review before closing the page."); }
   } catch {
     if (token === generation) showMsg("error", "The statement could not be read completely. No partial statement was saved.");
   } finally {
@@ -239,9 +247,9 @@ function renderOverview(r, s, i) {
   $("saveLocalBtn").hidden = !store || !temporary.has(r.id) || !/^[a-f0-9]{64}$/.test(r.id);
   $("statementPeriod").textContent = [r.issuer, period(r), r.fileName, saved.has(r.id) && !temporary.has(r.id) ? "Saved locally" : "Temporary · not saved"].filter(Boolean).join(" · ");
   $("spend").textContent = amount(s.debit);
-  $("feeDetail").textContent = amount(s.fees) + " in fees & interest";
+  $("feeDetail").textContent = amount(s.fees) + " fees & interest · " + amount(s.emi) + " EMI installments";
   $("refunds").textContent = amount(s.refunds);
-  $("otherCredits").textContent = amount(s.otherCredits) + " other credits";
+  $("otherCredits").textContent = amount(s.otherCredits) + " other credits" + (r.metadata?.layout==="slice" ? " · refunds/repayments not distinguished" : "");
   $("payments").textContent = amount(s.payments);
   $("netSpend").textContent = amount(s.netSpend);
   $("progressTitle").textContent = s.reviewed + " of " + s.count + " reviewed";
@@ -263,13 +271,20 @@ function renderOverview(r, s, i) {
     $("budgetProgress").max = r.budget; $("budgetProgress").value = Math.min(used, r.budget);
     $("budgetDetail").textContent = (used > r.budget ? amount(used - r.budget) + " over budget" : amount(r.budget - used) + " remaining") + " · " + Math.round(used / r.budget * 100) + "% used";
   } else $("budgetDetail").textContent = "Compared with net spending, not the bill amount.";
-  const checks = [["total debits", s.debit], ["total credits", s.credit]].filter(([k]) => Object.hasOwn(r.reported, k));
+  const checks = Object.entries(Object.keys(r.checks||{}).length ? r.checks : {"total debits":s.debit,"total credits":s.credit}).filter(([k]) => Object.hasOwn(r.reported, k));
   const mismatches = checks.filter(([k, n]) => r.reported[k] !== n);
-  $("verificationTitle").textContent = r.warnings.length || mismatches.length ? "Review extraction warnings (" + r.warnings.length + ")" :
+  $("verificationTitle").textContent = r.warnings.length || mismatches.length ? "Unreconciled — review required (" + r.warnings.length + ")" :
     checks.length ? "Printed total checks matched" : "No printed totals verified";
-  $("verificationLead").textContent = checks.length ? checks.map(([k, n]) => k + ": extracted " + amount(n) + " / printed " + amount(r.reported[k])).join(" · ") :
+  $("verificationLead").textContent = checks.length ? checks.map(([k, n]) => (CHECK_LABELS[k]||k) + ": extracted " + amount(n) + " / printed " + amount(r.reported[k])).join(" · ") :
     "The statement did not provide separately comparable debit and credit totals. Compare the extracted transactions against the original PDF.";
   $("warnings").replaceChildren(...r.warnings.map(w => make("li", "bs-note", w)));
+  const verified=checks.length>0&&!mismatches.length&&!r.warnings.length;
+  $("importVerification").textContent = verified ? (r.metadata?.ocr ? "Printed totals match. OCR still requires checking individual rows against the PDF." : "Printed totals match. Review individual rows before relying on the analysis.") : "Unverified figures: do not use this extraction as your payable balance or a complete spending record.";
+  $("importVerification").classList.toggle("cc-unverified", !verified);
+  $("importVerification").setAttribute("data-review",String(!verified));
+  $("billSummary").hidden = !Object.hasOwn(r.reported,"amount due");
+  $("billDue").textContent = Object.hasOwn(r.reported,"amount due")?amount(r.reported["amount due"]):"—";
+  $("billMinimum").textContent = Object.hasOwn(r.reported,"minimum due")?amount(r.reported["minimum due"]):"Not extracted";
 }
 function renderBars(list, items, total, onClick = null) {
   list.replaceChildren(...(items.length ? items.map(([name, n, extra]) => {
@@ -359,6 +374,17 @@ function renderInsights(r, s, i) {
   $("comparePanel").hidden = records.size < 2;
   insightList("statementComparison", [...records.values()].sort((a,b)=>dateRange(b.rows).to.localeCompare(dateRange(a.rows).to)).map(record => ({name:record.name,value:amount(cardSummary(record.rows).netSpend),detail:period(record) + " · net spending",action:() => activate(record.id)})), "Import another statement to compare.");
 }
+function renderBilling(r,s) {
+  const showValue=(value)=>Number.isSafeInteger(value)?amount(value):"Not extracted";
+  $("billingVerification").textContent=$("importVerification").textContent;
+  $("billingVerification").dataset.review=$("importVerification").dataset.review;
+  $("billingDue").textContent=showValue(r.reported["amount due"]);
+  $("billingMinimum").textContent=showValue(r.reported["minimum due"]);
+  $("billingEmi").textContent=amount(s.emi);
+  insightList("billingBreakdown",Object.entries(r.reported).map(([key,value])=>({name:CHECK_LABELS[key]||key,value:amount(value),detail:Object.hasOwn(r.checks||{},key)?(r.checks[key]===value?"Matches extracted rows":"Extracted "+amount(r.checks[key])+" · discrepancy"):"Printed value"})),"No printed billing figures were extracted.");
+  insightList("billingEmiRows",r.rows.filter(row=>kindOf(row)==="EMI installment").map(row=>({name:row.description,value:amount(row.debit),detail:displayDate(row.date),action:()=>openEditor(row.id)})),"No instalments were identified in this statement.");
+  insightList("billingStatements",[...records.values()].sort((a,b)=>dateRange(b.rows).to.localeCompare(dateRange(a.rows).to)).map(record=>({name:record.name,value:showValue(record.reported["amount due"]),detail:period(record)+" · "+(record.warnings.length?"Review required":"Check individual rows"),action:()=>{activate(record.id);showView("billing");}})),"No statements yet.");
+}
 function currentFilter() {
   return { query: $("search").value, label: $("labelFilter").value, kind: $("kindFilter").value, review: $("reviewFilter").value, sort: $("sort").value, flag:$("flagFilter").value, from:$("fromDate").value, to:$("toDate").value, min:$("minAmount").value, max:$("maxAmount").value, merchant:merchantFilter };
 }
@@ -377,7 +403,7 @@ function render() {
   options($("labelFilter"), [...labels.map(label => [label, "l:" + label]), ["Unlabelled", "unlabelled"]], "All labels");
   options($("kindFilter"), KINDS.map(kind => [kind, kind]), "All types");
   $("knownLabels").replaceChildren(...labels.map(l => new Option(l, l)));
-  renderTransactions(); renderInsights(r, s, i);
+  renderTransactions(); renderInsights(r, s, i); renderBilling(r,s);
 }
 function rowNode(row) {
   const tr = make("tr", "cc-transaction");
@@ -479,7 +505,7 @@ function openEditor(id) {
   editId = id; editBase = { ...row, override:row.override === row.kind ? "" : row.override }; $("editConflict").hidden = true; $("editMerchant").textContent = row.description;
   $("editAmount").textContent = displayDate(row.date) + " · " + (row.credit ? "Credit " : "Debit ") + amount(row.credit || row.debit);
   $("editLabel").value = row.label; $("editNote").value = row.note; $("editReviewed").checked = row.reviewed; $("editFlagged").checked = row.flagged;
-  const allowed = row.credit > 0 ? KINDS.slice(2) : KINDS.slice(0, 2);
+  const allowed = row.credit > 0 ? CREDIT_KINDS : DEBIT_KINDS;
   $("editKind").replaceChildren(...allowed.map(kind => new Option(kind, kind)));
   $("editKind").value = kindOf(row);
   $("editDialog").showModal(); $("editLabel").focus();

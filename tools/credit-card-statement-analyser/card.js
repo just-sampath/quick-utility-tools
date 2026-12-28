@@ -1,3 +1,4 @@
+import { parseSlice, parseScapia, parseHdfcLayout } from "./issuer-layouts.js";
 import { parseDate, parseMoney } from "../bank-statement/statement.js";
 
 // The parser deliberately accepts only recognizable INR transaction tables.
@@ -35,6 +36,8 @@ function kind(desc, credit) {
   return "Other credit";
 }
 export function parseCard(pages) {
+  const specialized = parseSlice(pages) || parseScapia(pages) || parseHdfcLayout(pages);
+  if (specialized) return specialized;
   const rows=[], warnings=[], reported={};
   let issuer="", table=false, previous=null, previousY=0, sawTable=false, dateMode="single";
   for (let i=0;i<pages.length;i++) {

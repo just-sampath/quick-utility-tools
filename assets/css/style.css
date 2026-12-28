@@ -4665,7 +4665,8 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   .cc-chart-axis { font-size: 18px; }
 }
 .cc-persistence-note { margin: -2px 3px 12px; font-size: .79rem; color: var(--warn); overflow-wrap: anywhere; }
-.cc-persistence-note[data-saved="true"] { color: var(--success); }
+.cc-persistence-note[data-saved="true"], .cc-persistence-note[data-review="false"] { color: var(--success); }
+.cc-persistence-note[data-review="true"] { border-left: 3px solid var(--warn); padding: 9px 12px; background: var(--surface-2); }
 
 .workspace-shell { max-width: 1440px; display: grid; grid-template-columns: 222px minmax(0,1fr); padding-block: 26px 60px; align-items: start; }
 .workspace-nav { position: sticky; top: calc(var(--header-h) + 18px); }

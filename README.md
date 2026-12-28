@@ -174,13 +174,13 @@ Reviews bank statement transactions locally, with categorized spending totals an
 
 ### Credit Card Statement Analyser
 
-A private transaction review workspace, with a local statement history. Choose a readable INR credit card PDF, including password-protected files, and switch between imported statements without aggregating potentially overlapping billing periods.
+A private transaction review workspace, with a local statement history. Choose an INR credit card PDF, including password-protected files and supported image-based statements, and switch between imported statements without aggregating potentially overlapping billing periods.
 
 - Purchases and fees, payments, refunds, other credits and net spending are separated. Net spending is not a card bill or outstanding balance. The original amount cannot be overwritten by changing a suggested transaction type.
-- Separate Overview, Insights and Transactions views. Set a personal per-statement budget; inspect daily/monthly debits, top matching descriptions, largest transactions and repeated purchase amounts (candidates, not confirmed subscriptions). Compare each statement separately. Search by description, date, label or note; filter by label, type, review/flag, date range or amount; sort by date or amount. Select matching rows for bulk labelling, flags and review status, or open a transaction to edit its label, note and suggested classification. Export all or filtered rows with annotations to CSV (not encrypted).
+- Separate Overview, Bills & EMIs, Insights and Transactions views. Inspect the printed amount due, minimum due, independently checked subtotals, and identified instalments; compare saved statement bills individually. Set a personal per-statement budget; inspect daily/monthly debits, top matching descriptions, largest transactions and repeated purchase amounts (candidates, not confirmed subscriptions). Compare each statement separately. Search by description, date, label or note; filter by label, type, review/flag, date range or amount; sort by date or amount. Select matching rows for bulk labelling, flags and review status, or open a transaction to edit its label, note and suggested classification. Export all or filtered rows with annotations to CSV (not encrypted).
 - Extracted data, names, notes, and review state are saved in localStorage when the import's Remember option is checked, including spending budgets and flags. Stale transaction editors merge disjoint field changes and display a conflict before replacing competing values. The original PDF and its password are never stored. Reimporting an identical PDF opens its existing record, preserving annotations. Temporary imports can be saved explicitly. Download a statement JSON backup and restore it without overwriting an existing record. Remove individual saved statements or clear all; storage errors are reported rather than claimed as saved.
 - The saved data is browser-specific and unencrypted. Other people using this browser can access it; turn off Remember on a shared device and export anything you want to keep before clearing storage.
-- Recognizes text PDF INR transaction tables with date/description/amount headings; common HDFC, SBI Card, ICICI, Axis and Kotak-style layouts have been tested with synthetic data only. Printed debit/credit totals are compared where available; ambiguous rows, unreadable pages and unknown formats are flagged, never silently corrected. Scanned PDFs and unsupported foreign-currency/multi-column layouts are not supported.
+- Recognizes text PDF INR transaction tables with date/description/amount headings and issuer-specific Slice, Scapia/Federal Bank and HDFC layouts. Scanned statements use integrity-checked English OCR assets locally; the PDF is not sent to a server. Compare extracted integer-paise amounts to the printed totals. Reconciliation discrepancies, unreadable rows and unknown formats are flagged, never silently corrected. Scanned imports with discrepancies remain temporary until explicitly saved. Review OCR rows even when totals match; foreign-currency and unknown layouts may not be supported.
 
 ### Fill Any PDF
 
@@ -417,6 +417,7 @@ tests/pdf-to-word.mjs          DOCX packaging and text extraction
 tests/pdf-form-creator.mjs     real qpdf AcroForm tests
 tests/statement-analysers.mjs  synthetic bank/card parsing and annotation export
 tests/credit-card-workspace.mjs  card history, local storage, filtering, editing and export
+tests/card-issuer-layouts.mjs  synthetic issuer layout and reconciliation checks
 tests/fixtures/                small JPG, PNG and WebP files carrying EXIF and GPS data
 ```
 
