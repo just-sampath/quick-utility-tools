@@ -333,6 +333,10 @@ Makes QR codes for links, text, Wi-Fi and UPI payments, and shows what a code ho
 
 Permanently masks selected areas in static JPG, PNG or WebP images using opaque rectangles. Exports a new PNG with source metadata removed, not a reversible layer. Animated files are rejected, and large images may be scaled down. Review the output before sharing.
 
+- Drag to draw a mask. Any mask can be moved, resized or deleted later, with a finger, pen, mouse or the arrow keys, and Undo goes back one step at a time.
+- On a phone, one finger moves the photo until you choose **Draw**, two fingers always zoom and move it, and a lens shows what's under your finger.
+- Masks can be black or white, and exact pixel positions can be typed.
+
 ## Run locally
 
 There's no build step and no npm install: plain HTML, CSS and ES modules. Third-party engines load from jsDelivr at pinned versions, only when a tool needs them.
@@ -372,6 +376,7 @@ assets/js/target-size.js       target size field with KB/MB switch and quick pic
 assets/js/zip.js               small ZIP writer, CRC32 and the "Download all as ZIP" button
 core/pdf/                      page logic shared by the PDF tools: one-file flow, PDF checks, page lists, messages
 core/image/                    page logic shared by the image tools: file list and batch, format checks, messages
+core/redaction/                box editor shared by PDF Redaction and Image Redaction: zoom, touch, pen, mouse and keyboard
 tools/pdf-password-remover/    tool page, UI script and decrypt worker
 tools/pdf-password-adder/      tool page, UI script and encrypt worker
 tools/pdf-size-reducer/        tool page, UI script and compress worker
@@ -404,11 +409,11 @@ tools/credit-card-statement-analyser/ credit card statement analysis and annotat
 tools/fill-any-pdf/            text and marks on ordinary PDFs
 tools/pdf-form-creator/        creates editable PDF form fields
 tools/pdf-print-layout/        page arrangements for printing
-tools/pdf-redaction/           tool page, touch editor, text-keeping worker, result checks and picture mode
+tools/pdf-redaction/           tool page, word picking, text-keeping worker, result checks and picture mode
 tools/image-redaction/         image masking and export
 tests/check.mjs                dependency-free checks (node tests/check.mjs)
 tests/bank-statements.mjs      made-up bank statements for the checks
-tests/image-redaction.mjs      bounds, mask drawing and input validation
+tests/image-redaction.mjs      mask bounds, first view, mask drawing and input validation
 tests/pdf-redaction.mjs        picture mode: fresh PDF output and geometry
 tests/pdf-redaction-text.mjs   text-keeping mode on the real engines, including a worker broken on purpose
 tests/pdf-redaction-touch.mjs  zoom, simulated touch, word picking and result messages
@@ -421,7 +426,7 @@ tests/card-issuer-layouts.mjs  synthetic issuer layout and reconciliation checks
 tests/fixtures/                small JPG, PNG and WebP files carrying EXIF and GPS data
 ```
 
-Each tool lives in its own folder under `tools/`, gets a card in `index.html` and a section in this README. Page logic that several tools of one type share lives in `core/pdf/` or `core/image/`.
+Each tool lives in its own folder under `tools/`, gets a card in `index.html` and a section in this README. Page logic that several tools of one type share lives in `core/pdf/` or `core/image/`, and the editor both redaction tools use is in `core/redaction/`.
 
 ## License
 

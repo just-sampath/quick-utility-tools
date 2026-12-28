@@ -4,15 +4,12 @@ export function outputDimensions(width, height) {
   return { width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
 }
 
-export function rectangle(a, b, width, height) {
-  if (![a.x, a.y, b.x, b.y].every(Number.isFinite)) return null;
-  const clamp = (v, max) => Math.min(max, Math.max(0, v));
-  const left = clamp(Math.floor(Math.min(a.x, b.x)), width);
-  const right = clamp(Math.ceil(Math.max(a.x, b.x)), width);
-  const top = clamp(Math.floor(Math.min(a.y, b.y)), height);
-  const bottom = clamp(Math.ceil(Math.max(a.y, b.y)), height);
-  if (left >= right || top >= bottom || a.x === b.x || a.y === b.y) return null;
-  return { x: left, y: top, w: right - left, h: bottom - top };
+export function maskPixels(rect, width, height) {
+  const low = (v, max) => Math.min(max, Math.max(0, Math.floor(v * max + 1e-6)));
+  const high = (v, max) => Math.min(max, Math.max(0, Math.ceil(v * max - 1e-6)));
+  const x = low(rect.x, width);
+  const y = low(rect.y, height);
+  return { x, y, w: high(rect.right, width) - x, h: high(rect.bottom, height) - y };
 }
 
 export function paintMasks(ctx, masks) {

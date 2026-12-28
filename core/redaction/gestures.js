@@ -1,5 +1,4 @@
-import { zoomAt, panBy, toPage, handleAt, boxAt, moved, stretched, edgePush, onScreen } from "./view.js";
-import { rectangle } from "./raster.js";
+import { zoomAt, panBy, toPage, handleAt, boxAt, moved, stretched, edgePush, onScreen, rectangle } from "./view.js";
 
 const SLACK = { touch: 8, pen: 4, mouse: 3 };
 const REACH = { touch: 24, pen: 18, mouse: 13 };

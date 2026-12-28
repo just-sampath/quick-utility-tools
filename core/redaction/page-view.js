@@ -1,13 +1,15 @@
-import { drawPdfPage } from "../../assets/js/pdfjs.js";
-import { startView, resized, zoomLimits, onScreen, handlesOf } from "./view.js";
+import { resized, zoomLimits, onScreen, handlesOf } from "./view.js";
 
 const MOST_PIXELS = 4e6;
 const LENS = 132;
 const LENS_ZOOM = 2.2;
 
-export function createPageView(canvas) {
+const solid = (r) => (r.color === "white" ? "#fff" : "#000");
+const clear = (r) => (r.color === "white" ? "rgba(255, 255, 255, 0.62)" : "rgba(0, 0, 0, 0.42)");
+
+export function createPageView(canvas, start) {
   const ctx = canvas.getContext("2d");
-  let pdfPage = null;
+  let source = null;
   let page = null;
   let view = null;
   let box = { width: 0, height: 0 };
@@ -39,21 +41,20 @@ export function createPageView(canvas) {
     free(base);
     free(sharp?.canvas);
     base = sharp = page = view = null;
-    pdfPage?.cleanup();
-    pdfPage = null;
+    source?.close();
+    source = null;
     canvas.width = canvas.height = 1;
   }
 
   async function open(next, signal) {
     close();
-    const size = next.getViewport({ scale: 1 });
-    pdfPage = next;
-    page = { width: size.width, height: size.height };
+    source = next;
+    page = { width: next.width, height: next.height };
     measure();
-    view = startView(page, box);
-    const longest = Math.max(size.width, size.height);
-    const scale = Math.min(Math.max(view.scale * ratio, 1), 2000 / longest, Math.sqrt(MOST_PIXELS / size.width / size.height));
-    const drawn = await drawPdfPage(next, next.getViewport({ scale }), { signal });
+    view = start(page, box);
+    const longest = Math.max(page.width, page.height);
+    const scale = Math.min(Math.max(view.scale * ratio, 1), (next.longest || 2000) / longest, Math.sqrt(MOST_PIXELS / page.width / page.height));
+    const drawn = await next.draw({ scale, signal });
     if (signal.aborted) return free(drawn);
     base = drawn;
     sharpen();
@@ -66,7 +67,7 @@ export function createPageView(canvas) {
     const at = { ...view };
     const scale = at.scale * ratio;
     try {
-      const drawn = await drawPdfPage(pdfPage, pdfPage.getViewport({ scale, offsetX: at.x * ratio, offsetY: at.y * ratio }), { width: canvas.width, height: canvas.height, signal: job.signal });
+      const drawn = await source.draw({ scale, x: at.x * ratio, y: at.y * ratio, width: canvas.width, height: canvas.height, signal: job.signal });
       if (drawing !== job) return free(drawn);
       free(sharp?.canvas);
       sharp = { canvas: drawn, view: at, box: { ...box } };
@@ -107,16 +108,16 @@ export function createPageView(canvas) {
   }
 
   function boxes(g, v, { rects, selected, draft }, accent, line) {
-    g.fillStyle = "#000";
     rects.forEach((r, i) => {
       if (i === selected) return;
       const s = onScreen(v, page, r);
+      g.fillStyle = solid(r);
       g.fillRect(s.x, s.y, s.right - s.x, s.bottom - s.y);
     });
     const open = draft || rects[selected];
     if (!open) return;
     const s = onScreen(v, page, open);
-    g.fillStyle = "rgba(0, 0, 0, 0.42)";
+    g.fillStyle = clear(open);
     g.fillRect(s.x, s.y, s.right - s.x, s.bottom - s.y);
     g.strokeStyle = accent;
     g.lineWidth = line;
@@ -194,7 +195,7 @@ export function createPageView(canvas) {
     if (canvas.clientWidth === from.width && canvas.clientHeight === from.height) return false;
     if (!canvas.clientWidth || !canvas.clientHeight) return false;
     measure();
-    view = from.width && from.height ? resized(view, page, from, box) : startView(page, box);
+    view = from.width && from.height ? resized(view, page, from, box) : start(page, box);
     sharpen();
     return true;
   }

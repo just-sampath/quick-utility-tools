@@ -1,14 +1,7 @@
 import { createPdf, flate } from "../../assets/js/pdf-writer.js";
+import { rectangle } from "../../core/redaction/view.js";
 
-const clamp = (n) => Math.max(0, Math.min(1, n));
-
-export function rectangle(x1, y1, x2, y2) {
-  if (![x1, y1, x2, y2].every(Number.isFinite)) return null;
-  const x = clamp(Math.min(x1, x2)), y = clamp(Math.min(y1, y2));
-  const right = clamp(Math.max(x1, x2)), bottom = clamp(Math.max(y1, y2));
-  if (right <= x || bottom <= y) return null;
-  return { x, y, right, bottom };
-}
+export { rectangle };
 
 export function pixelBounds(r, w, h) {
   if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1) throw new Error("Invalid dimensions");
