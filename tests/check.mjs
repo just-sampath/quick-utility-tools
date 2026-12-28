@@ -3976,6 +3976,193 @@ await section("PDF Redaction page", () => {
   }
 });
 
+await section("Image Redaction page", async () => {
+  const { crc32 } = await importModule("assets/js/zip.js");
+  let scrolled = 0;
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), Buffer.from(data)]);
+    const head = Buffer.alloc(4);
+    const tail = Buffer.alloc(4);
+    head.writeUInt32BE(data.length);
+    tail.writeUInt32BE(crc32(body) >>> 0);
+    return Buffer.concat([head, body, tail]);
+  };
+  const encode = ({ width, height, data }, extra = []) => {
+    const size = Buffer.alloc(13);
+    size.writeUInt32BE(width);
+    size.writeUInt32BE(height, 4);
+    size.set([8, 6, 0, 0, 0], 8);
+    const lines = Buffer.concat(Array.from({ length: height }, (_, y) => Buffer.concat([Buffer.from([0]), Buffer.from(data.subarray(y * width * 4, (y + 1) * width * 4))])));
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", size), ...extra, chunk("IDAT", zlib.deflateSync(lines)), chunk("IEND", [])]);
+  };
+  const decode = (bytes) => {
+    const png = Buffer.from(bytes);
+    const kinds = [];
+    const parts = [];
+    for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) {
+      kinds.push(png.toString("latin1", at + 4, at + 8));
+      if (kinds.at(-1) === "IDAT") parts.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+    }
+    const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+    const lines = zlib.inflateSync(Buffer.concat(parts));
+    return { kinds, width, height, at: (x, y) => [...lines.subarray(y * (width * 4 + 1) + 1 + x * 4, y * (width * 4 + 1) + 5 + x * 4)].join() };
+  };
+  class SoftCanvas {
+    #size = [0, 0];
+    data = new Uint8ClampedArray(0);
+    #resize(i, v) {
+      this.#size[i] = v;
+      this.data = new Uint8ClampedArray(this.#size[0] * this.#size[1] * 4);
+    }
+    get width() { return this.#size[0]; }
+    set width(v) { this.#resize(0, v); }
+    get height() { return this.#size[1]; }
+    set height(v) { this.#resize(1, v); }
+    close() {}
+    getContext() {
+      const own = this;
+      let by = [1, 0, 0];
+      const fill = (x, y, w, h, color) => {
+        const [x0, y0, x1, y1] = [x * by[0] + by[1], y * by[0] + by[2], (x + w) * by[0] + by[1], (y + h) * by[0] + by[2]].map(Math.round);
+        for (let py = Math.max(0, y0); py < Math.min(own.height, y1); py++) for (let px = Math.max(0, x0); px < Math.min(own.width, x1); px++) own.data.set(color((px - x0) / (x1 - x0), (py - y0) / (y1 - y0)), (py * own.width + px) * 4);
+      };
+      return {
+        save() {},
+        restore() {},
+        setTransform: (a, b, c, d, e, f) => (by = [a, e, f]),
+        fillRect(x, y, w, h) {
+          const hex = this.fillStyle.length === 4 ? this.fillStyle.replace(/[0-9a-f]/g, "$&$&") : this.fillStyle;
+          const color = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+          fill(x, y, w, h, () => [...color, 255]);
+        },
+        drawImage: (from, x, y, w = from.width, h = from.height) => fill(x, y, w, h, (u, v) => from.data.subarray((Math.floor(v * from.height + 1e-9) * from.width + Math.floor(u * from.width + 1e-9)) * 4).subarray(0, 4)),
+      };
+    }
+    toBlob(done) {
+      done(new Blob([encode(this, [chunk("tEXt", Buffer.from("Comment\0made here")), chunk("pHYs", [0, 0, 11, 19, 0, 0, 11, 19, 1])])], { type: "image/png" }));
+    }
+  }
+  const photo = Object.assign(new SoftCanvas(), { width: 40, height: 30 });
+  for (let i = 0; i < 1200; i++) photo.data.set([10 + (i % 40) * 5, 10 + Math.floor(i / 40) * 7, 77, i === 0 ? 0 : 255], i * 4);
+  const original = decode(encode(photo));
+  const BOX = [700, 500];
+  const scale = Math.min((BOX[0] - 32) / 40, (BOX[1] - 32) / 30);
+  const spot = (x, y) => ({ clientX: (BOX[0] - 40 * scale) / 2 + x * scale, clientY: (BOX[1] - 30 * scale) / 2 + y * scale });
+  const wrongPixels = (png, masks) => {
+    const wrong = [];
+    for (let y = 0; y < 30; y++) for (let x = 0; x < 40; x++) {
+      const over = masks.filter(([l, t, w, h]) => x >= l && x < l + w && y >= t && y < t + h).at(-1);
+      const want = over ? (over[4] === "white" ? "255,255,255,255" : "0,0,0,255") : original.at(x, y);
+      if (png.at(x, y) !== want) wrong.push([x, y, png.at(x, y), want].join(" "));
+    }
+    return wrong;
+  };
+  const run = (coarse, use) => onToolPage("image-redaction", null, async (page) => {
+    const { $, until } = page;
+    const canvas = $("canvas");
+    const send = (type, x, y, id = 1, pointerType = "touch") => canvas.fire(type, { pointerId: id, pointerType, button: 0, ...spot(x, y) });
+    const drag = (from, to, pointerType) => {
+      send("pointerdown", ...from, 1, pointerType);
+      send("pointermove", (from[0] + to[0]) / 2, (from[1] + to[1]) / 2, 1, pointerType);
+      send("pointermove", ...to, 1, pointerType);
+      send("pointerup", ...to, 1, pointerType);
+    };
+    const save = async () => {
+      $("saveBtn").click();
+      await until(() => !$("result").hidden);
+      return decode(await page.download());
+    };
+    const fields = () => ["maskX", "maskY", "maskW", "maskH"].map((id) => Number($(id).value)).join();
+    await page.pick(encode(photo), "photo.png", "image/png");
+    await until(() => !$("fitBtn").disabled);
+    await use({ ...page, canvas, send, drag, save, fields });
+  }, {
+    window: { addEventListener() {}, scrollBy: (_, by) => (scrolled += by) },
+    matchMedia: (q) => ({ matches: coarse && q.includes("coarse"), addEventListener() {} }),
+    createImageBitmap: async () => photo,
+    requestAnimationFrame: () => 0,
+    prepare($, doc) {
+      Object.assign($("canvas"), { clientHeight: BOX[1] });
+      const make = doc.createElement;
+      doc.createElement = (tag) => (tag === "canvas" ? new SoftCanvas() : make(tag));
+    },
+  });
+
+  await run(true, async ({ $, canvas, send, drag, save, fields, choose, type }) => {
+    check("a touch screen starts by moving the photo", canvas.dataset.mode === "move" && /Choose Draw/.test($("tip").textContent));
+    drag([15, 25], [15, 5]);
+    check("a swipe scrolls the page and adds no mask until Draw is chosen", scrolled > 15 * scale && $("saveBtn").disabled && $("maskCount").textContent === "No masks yet", String(scrolled));
+    choose("viewMode", "draw");
+    drag([5, 5], [15, 12]);
+    check("a finger draws a mask", $("maskCount").textContent === "1 mask added" && fields() === "5,5,10,7", fields());
+    drag([10, 8], [20, 18]);
+    check("dragging the chosen mask moves it", $("maskCount").textContent === "1 mask added" && fields() === "15,15,10,7", fields());
+    const corner = 14 / scale;
+    drag([25 + corner, 22 + corner], [30 + corner, 26 + corner]);
+    check("dragging a corner resizes it", fields() === "15,15,15,11", fields());
+    let png = await save();
+    check("a moved and resized mask is burned into the saved pixels and nothing else changes", !wrongPixels(png, [[15, 15, 15, 11]]).length, wrongPixels(png, [[15, 15, 15, 11]]).slice(0, 3).join("; "));
+    check("the saved PNG carries no text or other details", png.kinds.join() === "IHDR,pHYs,IDAT,IEND", png.kinds.join());
+
+    $("color").value = "white";
+    drag([2, 2], [8, 6]);
+    check("a new mask hides the earlier result", $("result").hidden);
+    drag([32, 3], [38, 9]);
+    send("pointerdown", 20, 20);
+    send("pointerup", 20, 20);
+    check("a tap picks the mask under it", fields() === "15,15,15,11" && !$("deleteBtn").disabled, fields());
+    $("deleteBtn").click();
+    check("Delete takes away only the chosen mask", $("maskCount").textContent === "2 masks added");
+    png = await save();
+    const two = [[2, 2, 6, 4, "white"], [32, 3, 6, 6, "white"]];
+    check("a deleted mask gives its pixels back and white masks stay white", !wrongPixels(png, two).length, wrongPixels(png, two).slice(0, 3).join("; "));
+    $("undoBtn").click();
+    check("Undo brings a deleted mask back", $("maskCount").textContent === "3 masks added");
+    $("clearBtn").click();
+    check("Clear all removes every mask", $("saveBtn").disabled && $("maskCount").textContent === "No masks yet");
+    $("undoBtn").click();
+    send("pointerdown", 1, 28);
+    send("pointerup", 1, 28);
+    check("a tap beside the masks lets go of the chosen one and adds none", $("deleteBtn").disabled && $("maskCount").textContent === "3 masks added");
+
+    send("pointerdown", 10, 10, 1);
+    send("pointermove", 14, 14, 1);
+    send("pointerdown", 20, 20, 2);
+    send("pointermove", 30, 28, 2);
+    check("two fingers zoom without leaving a mask", parseInt($("fitBtn").textContent) > Math.round(scale * 100) * 1.2 && $("maskCount").textContent === "3 masks added", $("fitBtn").textContent);
+    send("pointerup", 14, 14, 1);
+    send("pointerup", 30, 28, 2);
+    $("fitBtn").click();
+    check("the percent button shows the whole photo again", $("fitBtn").textContent === Math.round(scale * 100) + "%");
+    type($("maskX"), "39");
+    type($("maskW"), "2");
+    $("addBtn").click();
+    check("typed positions outside the photo are refused", !$("msg").hidden && $("maskCount").textContent === "3 masks added");
+  });
+
+  await run(false, async ({ $, canvas, send, drag, save, fields, type }) => {
+    check("a mouse starts by drawing", canvas.dataset.mode === "draw" && /Ctrl/.test($("tip").textContent));
+    drag([5, 5], [15, 12], "mouse");
+    for (const [id, value] of [["maskX", 3], ["maskY", 4], ["maskW", 7], ["maskH", 1]]) type($(id), String(value));
+    $("updateBtn").click();
+    check("typed positions change the chosen mask", $("maskCount").textContent === "1 mask added" && fields() === "3,4,7,1", fields());
+    canvas.fire("keydown", { key: "ArrowRight" });
+    canvas.fire("keydown", { key: "ArrowDown", shiftKey: true });
+    check("arrow keys move the chosen mask by whole pixels", fields() === "4,14,7,1", fields());
+    canvas.fire("keydown", { key: "+" });
+    for (const [id, value] of [["maskX", 39], ["maskY", 29], ["maskW", 1], ["maskH", 1]]) type($(id), String(value));
+    $("addBtn").click();
+    const png = await save();
+    const two = [[4, 14, 7, 1], [39, 29, 1, 1]];
+    check("masks saved while zoomed in land on their exact pixels", !wrongPixels(png, two).length, wrongPixels(png, two).slice(0, 3).join("; "));
+    canvas.fire("keydown", { key: "Enter" });
+    canvas.fire("keydown", { key: "Delete" });
+    check("Enter picks a mask and Delete removes it", $("maskCount").textContent === "1 mask added");
+    $("newBtn").click();
+    check("choosing another image starts over", !$("dropzone").hidden && $("stage").hidden && $("maskCount").textContent === "No masks yet");
+  });
+});
+
 await section("QR Code UPI page", async () => {
   const { encodeQr, qrSvg } = await importModule("tools/qr-code/qr-encode.js");
   let lastMade = "";

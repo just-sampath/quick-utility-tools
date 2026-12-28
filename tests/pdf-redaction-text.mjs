@@ -6,7 +6,7 @@ import vm from "node:vm";
 import { deflateSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { keepText } from "../tools/pdf-redaction/keep-text.js";
-import { wordAt } from "../tools/pdf-redaction/view.js";
+import { wordAt } from "../tools/pdf-redaction/word-at.js";
 import { changedPixels, detailLeft, imageMatrix, insideBox, onPage, pageContent, rawPixels, sameUnder, spread } from "../tools/pdf-redaction/page-content.js";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");

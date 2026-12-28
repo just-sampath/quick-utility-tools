@@ -2041,6 +2041,11 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   min-height: 44px;
 }
 
+.rd-switch {
+  flex: 1 1 130px;
+  max-width: 320px;
+}
+
 .rd-edits {
   display: flex;
   flex: 1 1 280px;
@@ -2971,6 +2976,12 @@ input[type="range"]:focus-visible::-moz-range-thumb {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+.icr-head > .file-meta > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .icr-view {
@@ -4908,7 +4919,7 @@ input[type="range"]:focus-visible::-moz-range-thumb {
     box-shadow: var(--shadow-lg);
   }
 }
-.workspace-editor .panel > .options, .workspace-editor .icr-view, .workspace-editor .icr-head { border-radius: 15px; box-shadow: var(--workspace-panel-shadow); }
+.workspace-editor .panel > .options, .workspace-editor .icr-head { border-radius: 15px; box-shadow: var(--workspace-panel-shadow); }
 .workspace-finance {
   --accent: var(--task-finance);
   --accent-text: var(--task-finance);

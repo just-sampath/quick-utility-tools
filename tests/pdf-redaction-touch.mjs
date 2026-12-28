@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { PAD, startView, zoomLimits, zoomAt, panBy, resized, toPage, onScreen, handlesOf, handleAt, boxAt, moved, stretched, edgePush, wordAt } from "../tools/pdf-redaction/view.js";
-import { createGestures } from "../tools/pdf-redaction/gestures.js";
+import { PAD, startView, zoomLimits, zoomAt, panBy, resized, toPage, onScreen, handlesOf, handleAt, boxAt, moved, stretched, edgePush } from "../core/redaction/view.js";
+import { createGestures } from "../core/redaction/gestures.js";
+import { wordAt } from "../tools/pdf-redaction/word-at.js";
 import { tipText, pagesOf, resultNotes } from "../tools/pdf-redaction/messages.js";
 import { searchWords, wordFinder } from "../tools/pdf-redaction/words.js";
 
