@@ -196,7 +196,16 @@ Arranges selected pages on A4 or Letter sheets in 1/2/4/6/9-up or folded booklet
 
 ### PDF Redaction
 
-Permanently masks selected areas in a new PDF. All pages are rendered into a fresh image-only PDF so underlying text and original metadata are not carried over. Review every page before sharing; selectable text, forms and certificate signatures are not preserved.
+Covers parts of a PDF with black boxes and deletes what is underneath. The rest of the file stays as it was, with text you can still select.
+
+- Tap or click a word to cover it, or drag a box over anything. On a phone, two fingers zoom and move the page, a lens shows what's under your finger, and boxes can be moved, resized and deleted.
+- **Keep the text** (the default) removes the letters, picture parts and lines under each box, plus any link, comment or form field the box touches. Pages without boxes keep their original contents.
+- **Turn every page into a picture** saves a fresh PDF of pictures at about 200 DPI. Pick it for the most sensitive files: with the text kept, the size of a gap can hint at a short name.
+- Before the download appears, the new file is opened with a second PDF engine (pdf.js) and every page with a box is checked for text, picture parts and lines under the boxes, and for changes outside them. A page that doesn't pass is saved as a picture, and the result says which one.
+- File details, attached files, scripts, XFA forms and hidden thumbnails are always removed. Covered words are also taken out of bookmarks and hidden text descriptions. If they still appear somewhere else, the result lists the pages.
+- Password protection isn't kept, and certificate signatures don't carry over.
+- Removing text uses [PDFium](https://pdfium.googlesource.com/pdfium/) through [@embedpdf/pdfium](https://github.com/embedpdf/embed-pdf-viewer) (about 2.2 MB from jsDelivr, compressed), fetched when you save with the text kept. qpdf and pdf.js do the rest.
+- Look through every page before you share a redacted file. The tool can only remove what you cover.
 
 ## Image tools
 
@@ -395,12 +404,14 @@ tools/credit-card-statement-analyser/ credit card statement analysis and annotat
 tools/fill-any-pdf/            text and marks on ordinary PDFs
 tools/pdf-form-creator/        creates editable PDF form fields
 tools/pdf-print-layout/        page arrangements for printing
-tools/pdf-redaction/           freshly rendered PDF with permanent masks
+tools/pdf-redaction/           tool page, touch editor, text-keeping worker, result checks and picture mode
 tools/image-redaction/         image masking and export
 tests/check.mjs                dependency-free checks (node tests/check.mjs)
 tests/bank-statements.mjs      made-up bank statements for the checks
 tests/image-redaction.mjs      bounds, mask drawing and input validation
-tests/pdf-redaction.mjs        fresh redaction PDF output and geometry
+tests/pdf-redaction.mjs        picture mode: fresh PDF output and geometry
+tests/pdf-redaction-text.mjs   text-keeping mode on the real engines, including a worker broken on purpose
+tests/pdf-redaction-touch.mjs  zoom, simulated touch, word picking and result messages
 tests/pdf-print-layout.mjs     sheet geometry and booklet order
 tests/pdf-to-word.mjs          DOCX packaging and text extraction
 tests/pdf-form-creator.mjs     real qpdf AcroForm tests
@@ -417,6 +428,6 @@ The code in this repository is released under the [MIT License](LICENSE).
 
 ## Third-party licenses
 
-All of these are loaded unmodified from jsDelivr: qpdf (Apache-2.0), pdf.js (Apache-2.0), jSquash codecs (Apache-2.0), image-q (MIT), libheif-js (LGPL-3.0), tesseract.js and its language data (Apache-2.0), ONNX Runtime Web (MIT) and zxing-wasm (MIT, built from zxing-cpp, Apache-2.0).
+All of these are loaded unmodified from jsDelivr: qpdf (Apache-2.0), pdf.js (Apache-2.0), jSquash codecs (Apache-2.0), image-q (MIT), libheif-js (LGPL-3.0), tesseract.js and its language data (Apache-2.0), ONNX Runtime Web (MIT), @embedpdf/pdfium (MIT, with PDFium inside under Apache-2.0) and zxing-wasm (MIT, built from zxing-cpp, Apache-2.0).
 
 The PaddleOCR models in `tools/extract-text/models/` (Apache-2.0, license file alongside them) are unchanged copies from the Sdcb.SimdPaddleOCR model packages. `models/SOURCES.md` lists where each file came from and its hash. The searchable PDF embeds the GlyphLessFont from Tesseract (Apache-2.0).
